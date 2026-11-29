@@ -8,22 +8,16 @@
     </linearGradient>
     <linearGradient id="cyc-f" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="46%" stop-color="#FFFFFF" stop-opacity="0.06"/>
-      <stop offset="78%" stop-color="#FFFFFF" stop-opacity="0.50"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="76%" stop-color="#FFFFFF" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.96"/>
     </linearGradient>
     <mask id="cyc-m" maskContentUnits="objectBoundingBox">
       <rect width="1" height="1" fill="url(#cyc-f)"/>
     </mask>
-    <linearGradient id="rule-d" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#74B8E8"/>
-      <stop offset="50%" stop-color="#1F547A"/>
-      <stop offset="100%" stop-color="#F06E2B"/>
-    </linearGradient>
   </defs>
   <rect width="64" height="64" rx="14" fill="#050507"/>
-  <rect width="64" height="64" rx="14" fill="url(#cyc-h)" opacity="0.74" mask="url(#cyc-m)"/>
+  <rect width="64" height="64" rx="14" fill="url(#cyc-h)" opacity="0.78" mask="url(#cyc-m)"/>
   <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.25"/>
-  <g fill="none" stroke-linecap="square" stroke-linejoin="miter"><path stroke="#F4F5F8" stroke-width="3.2" d="M13 20V12H21 M43 12H51V20 M51 34V42H43 M21 42H13V34"/><line x1="21.5" y1="35.5" x2="36" y2="21" stroke="#F06E2B" stroke-width="4.0"/><polygon points="41.5,15.5 30,18 39,27" fill="#F06E2B"/></g>
-  <rect x="14" y="48" width="36" height="4" rx="2" fill="url(#rule-d)"/>
+  <g fill="none" stroke-linecap="square" stroke-linejoin="miter"><path stroke="#F4F5F8" stroke-width="3.8" d="M11.5 22V11.5H22 M42 11.5H52.5V22 M52.5 42V52.5H42 M22 52.5H11.5V42"/><line x1="21" y1="43" x2="38.5" y2="25.5" stroke="#F06E2B" stroke-width="4.8"/><polygon points="45,19 30.5,22 42,33.5" fill="#F06E2B"/></g>
 </svg>
