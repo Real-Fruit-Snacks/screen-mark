@@ -15,6 +15,7 @@ cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --locked
 - **Three global hotkeys:** `Ctrl+PrintScreen` captures and copies the active monitor, `Ctrl+Shift+S` opens the region/window annotation overlay, and `Shift+PrintScreen` repeats the last region.
 - **15 annotation tools + history:** Arrows, shapes, text, step markers, highlight, spotlight, pixelate, solid redact, magnifier, Windows OCR, pin-on-top, custom Send commands, and editable 20-capture history.
 - **Offline & verified updates:** Works completely offline; opt-in `screen-mark update` verifies Ed25519 signatures and SHA-256 hashes before replacing itself.
+- **Similar to:** ShareX, Greenshot or Flameshot, as one small native screenshot tool with no web view, account or tracking.
 - **Platforms:** Windows 10/11 (primary) and Linux (X11 + Wayland screenshot portal).
 
 ## Documentation
