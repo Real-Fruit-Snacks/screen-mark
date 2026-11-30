@@ -24,7 +24,8 @@ cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --locked
 - [Usage, Tools, Updating & Known Issues](docs/USAGE.md)
 - [Configuration (`config.toml`), Logs & Source Layout](docs/CONFIGURATION.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+- [Issues](https://github.com/Real-Fruit-Snacks/screen-mark/issues): questions and bug reports
 
 ## License
 
-MIT
+Free to use, modify, and share under the [MIT License](LICENSE).
