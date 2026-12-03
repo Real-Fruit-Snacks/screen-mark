@@ -223,8 +223,12 @@ kbd {
 :root[data-theme="light"] .theme-swatch { background: var(--rfs-steel-ink); }
 
 .nav-short { display: none; }
-@media (max-width: 48rem) {
-  .bar__nav .nav-link { display: none; }
+@media (max-width: 54rem) {
+  .nav-long { display: none; }
+  .nav-short { display: inline; }
+}
+@media (max-width: 38rem) {
+  .bar__nav .nav-link:not(:last-child) { display: none; }
 }
 
 /* ---------- Stage: first screen under the live capture overlay ---------- */
@@ -333,6 +337,31 @@ kbd {
 }
 .toolbar .sep-md::after { display: none; }
 .toolbar button:focus-visible { outline-offset: 1px; z-index: 1; }
+@media (pointer: coarse) {
+  .toolbar {
+    height: auto;
+    padding: 4px 6px;
+    gap: 4px;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .toolbar button {
+    width: 38px;
+    height: 38px;
+    flex: none;
+  }
+  .kb {
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .kb__row {
+    --u: max(calc((100cqi + var(--gap)) / 10), 42px);
+  }
+  .key.is-tool {
+    min-width: 38px;
+    min-height: 38px;
+  }
+}
 @media (hover: hover) { .toolbar button:hover { color: var(--rfs-text); background: color-mix(in oklab, var(--rfs-text) 6%, transparent); } }
 @media (max-width: 64.99rem) { .toolbar .x-md { display: none; } .toolbar .sep-md::after { display: block; } }
 @media (max-width: 41.99rem) {
@@ -609,6 +638,7 @@ button.key { appearance: none; margin: 0; text-align: start; cursor: pointer; }
     animation: none !important;
   }
 }
+.toolbar button:focus-visible { outline-offset: 1px; z-index: 1; }
 @media (pointer: coarse) {
   .rfs-toast-close { min-width: 44px; min-height: 44px; }
 }
