@@ -228,7 +228,12 @@ kbd {
   .nav-short { display: inline; }
 }
 @media (max-width: 38rem) {
+  .bar__in { gap: 0.45rem; }
+  .brand { font-size: 1.12rem; gap: 0.42rem; letter-spacing: 0.04em; }
+  .brand img { width: 24px; height: 24px; }
+  .bar__nav { gap: 0.55rem; font-size: 0.84rem; }
   .bar__nav .nav-link:not(:last-of-type) { display: none; }
+  .theme-btn { padding: 0.38rem 0.52rem; font-size: 0.68rem; gap: 0.35rem; letter-spacing: 0.04em; }
 }
 
 /* ---------- Stage: first screen under the live capture overlay ---------- */
