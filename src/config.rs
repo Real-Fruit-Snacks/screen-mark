@@ -574,7 +574,7 @@ impl Config {
                     // in a windows_subsystem = "windows" build.
                     tracing::warn!("Failed to parse config, using defaults: {e}");
                     let _ = notify_rust::Notification::new()
-                        .summary("screen-mark")
+                        .summary("Screen Mark")
                         .body(&format!("config.toml has an error and was ignored:\n{e}"))
                         .timeout(5000)
                         .show();

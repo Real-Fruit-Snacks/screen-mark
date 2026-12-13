@@ -458,7 +458,7 @@ pub fn write_image(
         "bmp" => ImageFormat::Bmp,
         other => {
             return Err(format!(
-                "Can't save as .{other}: screen-mark writes {SAVE_FORMATS}"
+                "Can't save as .{other}: Screen Mark writes {SAVE_FORMATS}"
             ))
         }
     };

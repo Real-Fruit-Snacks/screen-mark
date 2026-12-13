@@ -27,7 +27,7 @@ cleanup() {
 trap cleanup EXIT
 
 export DISPLAY="$DISP"
-for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in $(seq 50); do timeout 1 xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 
 openbox >/dev/null 2>&1 &
 WM_PID=$!

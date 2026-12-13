@@ -7,7 +7,7 @@
 
     <Product
         Id='*'
-        Name='screen-mark'
+        Name='Screen Mark'
         UpgradeCode='39077896-4755-47D8-BB2E-9B5198782CAB'
         Manufacturer='Real-Fruit-Snacks'
         Language='1033'
@@ -16,7 +16,7 @@
 
         <Package Id='*'
             Keywords='Installer'
-            Description='screen-mark - Screenshot capture and annotation for Windows and Linux'
+            Description='Screen Mark - Screenshot capture and annotation for Windows and Linux'
             Manufacturer='Real-Fruit-Snacks'
             InstallerVersion='450'
             Languages='1033'
@@ -92,7 +92,7 @@
         <DirectoryRef Id='ApplicationProgramsFolder'>
             <Component Id='StartMenuShortcut' Guid='C2D3E4F5-A6B7-8901-CDEF-234567890123'>
                 <Shortcut Id='ApplicationStartMenuShortcut'
-                    Name='screen-mark'
+                    Name='Screen Mark'
                     Description='Screenshot capture and annotation for Windows and Linux'
                     Target='[APPLICATIONFOLDER]screen-mark.exe'
                     WorkingDirectory='APPLICATIONFOLDER'
@@ -102,7 +102,7 @@
             </Component>
         </DirectoryRef>
 
-        <Feature Id='Binaries' Title='Application' Description='Installs the screen-mark executable, its README, changelog and licences.' Level='1' AllowAdvertise='no' Display='expand'>
+        <Feature Id='Binaries' Title='Application' Description='Installs Screen Mark, the README, changelog and licences.' Level='1' AllowAdvertise='no' Display='expand'>
             <ComponentRef Id='binary0' />
             <ComponentRef Id='docs0' />
         </Feature>
@@ -111,7 +111,7 @@
             <ComponentRef Id='Path' />
         </Feature>
 
-        <Feature Id='StartMenu' Title='Start Menu Shortcut' Description='Add a shortcut to screen-mark in the Start Menu.' Level='1' Absent='allow'>
+        <Feature Id='StartMenu' Title='Start menu shortcut' Description='Add Screen Mark to the Start menu.' Level='1' Absent='allow'>
             <ComponentRef Id='StartMenuShortcut' />
         </Feature>
 

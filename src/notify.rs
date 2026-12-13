@@ -41,7 +41,7 @@ pub fn system(title: &str, body: &str) {
     }
     #[cfg(target_os = "linux")]
     {
-        n.appname("screen-mark");
+        n.appname("Screen Mark");
         if let Some(path) = notification_icon() {
             n.icon(&path.to_string_lossy());
         }
@@ -51,7 +51,7 @@ pub fn system(title: &str, body: &str) {
     }
 }
 
-/// Make the app ID known to Windows so toasts show "screen-mark" and its icon.
+/// Make the app ID known to Windows so toasts show "Screen Mark" and its icon.
 /// Safe to call on every start.
 pub fn register_app_id() {
     #[cfg(target_os = "windows")]
@@ -111,7 +111,7 @@ mod win {
             tracing::warn!("Could not register notification app id: {ok:?}");
             return;
         }
-        set_string(key, "DisplayName", "screen-mark");
+        set_string(key, "DisplayName", "Screen Mark");
         if let Some(path) = icon {
             set_string(key, "IconUri", &path.to_string_lossy());
         }

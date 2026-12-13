@@ -110,7 +110,7 @@ pub enum Error {
     #[error("there is no update information at {0}")]
     NoManifest(String),
     /// `latest.json` is not signed with a key this build trusts.
-    #[error("the update information is not signed by screen-mark's release key")]
+    #[error("the update information is not signed by the Screen Mark release key")]
     Signature,
     #[error("the update information can't be used: {0}")]
     Manifest(String),

@@ -418,7 +418,7 @@ fn files_that_arent_images_are_refused_in_words() {
 fn before_a_region_the_overlay_says_how_to_start() {
     let o = overlay_with(&Config::default());
     let snap = o.snapshot();
-    assert_eq!(snap.title, "screen-mark capture");
+    assert_eq!(snap.title, "Screen Mark capture");
     assert!(snap.controls.is_empty(), "no toolbar yet");
     assert!(snap.status.unwrap().starts_with("Drag to select a region"));
 }
@@ -482,6 +482,6 @@ fn the_status_holds_still_while_the_mouse_drags() {
 fn marking_up_an_image_is_named_as_such() {
     assert_eq!(
         editing().snapshot().title,
-        "screen-mark: marking up an image"
+        "Screen Mark: marking up an image"
     );
 }

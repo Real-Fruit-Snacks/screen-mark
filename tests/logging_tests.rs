@@ -21,6 +21,37 @@ fn read(path: &std::path::Path) -> String {
 }
 
 #[test]
+fn help_version_and_usage_errors_do_not_create_or_print_logs() {
+    let dir = temp_dir("cli");
+    let run = |arg: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_screen-mark"))
+            .arg(arg)
+            .env("SCREEN_MARK_HOME", &dir)
+            .env("RUST_LOG", "debug")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        assert!(!output.stdout.contains(&0x1b) && !output.stderr.contains(&0x1b));
+        output
+    };
+    let version = run("--version");
+    assert!(version.status.success() && version.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(version.stdout).unwrap().trim(),
+        concat!("screen-mark ", env!("CARGO_PKG_VERSION"))
+    );
+    let help = run("--help");
+    assert!(help.status.success() && help.stderr.is_empty());
+    assert!(help
+        .stdout
+        .starts_with(env!("CARGO_PKG_DESCRIPTION").as_bytes()));
+    let invalid = run("--invalid-option");
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty() && !invalid.stderr.is_empty());
+    assert!(!dir.join("screen-mark.log").exists());
+}
+
+#[test]
 fn the_log_is_created_with_its_folder_and_appended_to() {
     let dir = temp_dir("append");
     let path = dir.join("nested").join("screen-mark.log");

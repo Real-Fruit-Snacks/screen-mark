@@ -1,0 +1,2 @@
+# Linux test runners also need Unix line endings in Windows checkouts.
+*.sh text eol=lf

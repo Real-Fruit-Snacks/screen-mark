@@ -37,6 +37,7 @@ use crate::config::{default_save_folder, Config, NotificationMode};
 use crate::geometry::{Color, Point};
 use crate::hotkey::Status;
 use crate::keys::{caution, validate, Binding, Key, KeyId, KeyPress, Mods, Named, Scope};
+use crate::theme::ThemeMode;
 use crate::tools::{measure_text_width, render_text_annotation};
 
 /// Logical size of the window.
@@ -85,7 +86,7 @@ pub enum Action {
     SelectColor(usize),
     ThicknessDown,
     ThicknessUp,
-    ToggleTheme,
+    SelectTheme(ThemeMode),
     ToggleHistory,
     ToggleAutostart,
     ToggleUpdateCheck,
@@ -176,9 +177,8 @@ pub struct SettingsView {
     /// Every control of the current tab, in reading order (see `Widget`).
     widgets: Vec<Widget>,
     tool_icons: crate::icons::IconCache,
-    /// The control with keyboard focus: its action, and which of the
-    /// widgets with that action it is (the two theme buttons share one).
-    focus: Option<(Action, usize)>,
+    /// Stable identity across redraws, even when rows appear or disappear.
+    focus: Option<Action>,
     /// Draw the focus ring. Set by the keyboard, cleared by the mouse.
     focus_ring: bool,
     hovered: Option<usize>,
@@ -299,28 +299,14 @@ impl SettingsView {
     }
 
     fn focus_index(&self) -> Option<usize> {
-        let (action, nth) = self.focus?;
-        self.widgets
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| w.action == action)
-            .map(|(i, _)| i)
-            .nth(nth)
+        let action = self.focus?;
+        self.widgets.iter().position(|w| w.action == action)
     }
 
     fn set_focus(&mut self, index: usize) {
-        let Some(widget) = self.widgets.get(index) else {
-            self.focus = None;
-            return;
-        };
-        let action = widget.action;
-        let nth = self.widgets[..index]
-            .iter()
-            .filter(|w| w.action == action)
-            .count();
-        self.focus = Some((action, nth));
+        self.focus = self.widgets.get(index).map(|w| w.action);
         // A key row scrolled out of view comes into it.
-        if let Action::EditKey(id) | Action::ResetKey(id) = action {
+        if let Some(Action::EditKey(id) | Action::ResetKey(id)) = self.focus {
             self.reveal(id);
         }
     }
@@ -342,7 +328,7 @@ impl SettingsView {
     /// `render`.
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
-            title: "screen-mark Settings".to_string(),
+            title: "Screen Mark Settings".to_string(),
             controls: self
                 .widgets
                 .iter()
@@ -457,7 +443,7 @@ impl SettingsView {
         let next = (current as i32 + by).rem_euclid(TABS.len() as i32) as usize;
         self.open_tab(TABS[next].0);
         self.message = None;
-        self.focus = Some((Action::SwitchTab(TABS[next].0), 0));
+        self.focus = Some(Action::SwitchTab(TABS[next].0));
         self.focus_ring = true;
         Outcome::Redraw
     }
@@ -532,10 +518,13 @@ impl SettingsView {
             }
             Action::ThicknessDown => g.default_thickness = (g.default_thickness - 0.5).max(1.0),
             Action::ThicknessUp => g.default_thickness = (g.default_thickness + 0.5).min(20.0),
-            Action::ToggleTheme => {
-                let light = !g.theme.eq_ignore_ascii_case("light");
-                g.theme = if light { "light" } else { "dark" }.to_string();
-                crate::theme::set_mode(self.config.theme_mode());
+            Action::SelectTheme(mode) => {
+                g.theme = match mode {
+                    ThemeMode::Dark => "dark",
+                    ThemeMode::Light => "light",
+                }
+                .to_owned();
+                crate::theme::set_mode(mode);
             }
             Action::ToggleHistory => g.history_enabled = !g.history_enabled,
             Action::ToggleAutostart => {
@@ -965,8 +954,8 @@ impl SettingsView {
         // A Reset button that just did its job is gone; its key button
         // takes the focus over.
         if self.focus_index().is_none() {
-            if let Some((Action::ResetKey(id), _)) = self.focus {
-                self.focus = Some((Action::EditKey(id), 0));
+            if let Some(Action::ResetKey(id)) = self.focus {
+                self.focus = Some(Action::EditKey(id));
             }
         }
         if self.focus_ring {
@@ -1013,7 +1002,7 @@ impl SettingsView {
         }
         y += 44.0;
 
-        section(p, y, "Default thickness");
+        section(p, y, "Line thickness (px)");
         y += 22.0;
         self.button(p, LEFT, y, 34.0, 26.0, "-", Action::ThicknessDown);
         label(
@@ -1029,13 +1018,13 @@ impl SettingsView {
 
         section(p, y, "Appearance");
         y += 24.0;
-        let light = self.config.general.theme.eq_ignore_ascii_case("light");
+        let light = self.config.theme_mode() == ThemeMode::Light;
         self.segmented(
             p,
             y,
             &[
-                ("Dark", !light, Action::ToggleTheme),
-                ("Light", light, Action::ToggleTheme),
+                ("Dark", !light, Action::SelectTheme(ThemeMode::Dark)),
+                ("Light", light, Action::SelectTheme(ThemeMode::Light)),
             ],
         );
         y += 42.0;
@@ -1055,7 +1044,7 @@ impl SettingsView {
         self.checkbox(
             p,
             y,
-            "Start screen-mark when I sign in",
+            "Start Screen Mark when I sign in",
             auto,
             Action::ToggleAutostart,
         );
@@ -1064,7 +1053,7 @@ impl SettingsView {
         self.checkbox(
             p,
             y,
-            "Check for a new version once a day",
+            "Check for updates daily",
             updates,
             Action::ToggleUpdateCheck,
         );
@@ -1078,28 +1067,26 @@ impl SettingsView {
             p,
             LEFT,
             y + 6.0,
-            "Updates",
+            "Update source",
             12.0,
             crate::theme::text_muted(),
         );
-        let btn_x = WIN_W as f32 - LEFT - 70.0 - if from.is_empty() { 0. } else { 72. };
-        let path_w = btn_x - (LEFT + 52.0) - 8.0;
+        let btn_x = WIN_W as f32 - LEFT - 102.0 - if from.is_empty() { 0. } else { 72. };
+        let path_x = LEFT + 94.0;
+        let path_w = btn_x - path_x - 8.0;
         let path = crate::toast::fit_middle(shown, 12.0, path_w);
-        label(
-            p,
-            LEFT + 52.0,
-            y + 6.0,
-            &path,
-            12.0,
-            crate::theme::text_normal(),
-        );
+        label(p, path_x, y + 6.0, &path, 12.0, crate::theme::text_normal());
         let picking = self.browse_rx.is_some() && self.browse_for == Picker::UpdateFolder;
-        let folder = if picking { "..." } else { "Folder" };
-        self.button(p, btn_x, y, 70.0, 26.0, folder, Action::BrowseUpdateDir);
+        let folder = if picking {
+            "Choosing..."
+        } else {
+            "Choose folder"
+        };
+        self.button(p, btn_x, y, 102.0, 26.0, folder, Action::BrowseUpdateDir);
         if !from.is_empty() {
             self.button(
                 p,
-                btn_x + 76.0,
+                btn_x + 108.0,
                 y,
                 66.0,
                 26.0,
@@ -1111,15 +1098,15 @@ impl SettingsView {
 
         // Set up in config.toml only: say whether they are.
         let imgur = if self.config.general.imgur_client_id.is_empty() {
-            "Imgur upload: not set up"
+            "Imgur off"
         } else {
-            "Imgur upload: set up"
+            "Imgur configured"
         };
         let send = match crate::send::split(&self.config.send.command) {
             Ok(words) => format!("Send runs {}", words[0]),
-            Err(_) => "Send: not set up".to_string(),
+            Err(_) => "Send off".to_string(),
         };
-        let line = format!("{imgur} · {send} (config.toml)");
+        let line = format!("{imgur} · {send} · Edit in config.toml");
         let fitted = crate::toast::fit_middle(&line, 12.0, WIN_W as f32 - LEFT * 2.0);
         label(p, LEFT, y, &fitted, 12.0, crate::theme::text_soft());
     }
@@ -1135,7 +1122,7 @@ impl SettingsView {
             y,
             &[
                 (
-                    "Monitor under the mouse",
+                    "Monitor under the pointer",
                     !all,
                     Action::ScreenshotAll(false),
                 ),
@@ -1195,12 +1182,13 @@ impl SettingsView {
             format!("{folder} (default)")
         };
         label(p, LEFT, y + 6.0, "Folder", 12.0, crate::theme::text_muted());
-        let btn_x = WIN_W as f32 - LEFT - 70.0 - 72.;
-        let path_w = btn_x - (LEFT + 52.0) - 8.0;
+        let value_x = LEFT + 66.0;
+        let btn_x = WIN_W as f32 - LEFT - 70.0 - if custom { 72.0 } else { 0.0 };
+        let path_w = btn_x - value_x - 8.0;
         let path = crate::toast::fit_middle(&shown, 12.0, path_w);
         label(
             p,
-            LEFT + 52.0,
+            value_x,
             y + 6.0,
             &path,
             12.0,
@@ -1231,20 +1219,20 @@ impl SettingsView {
             1920,
             1080,
         );
-        label(p, LEFT, y + 2.0, "Names", 12.0, crate::theme::text_muted());
+        label(
+            p,
+            LEFT,
+            y + 2.0,
+            "File name",
+            12.0,
+            crate::theme::text_muted(),
+        );
         let shown = crate::toast::fit_middle(
             &format!("{name}.png (config.toml)"),
             12.0,
-            WIN_W as f32 - (LEFT + 52.0) - LEFT,
+            WIN_W as f32 - value_x - LEFT,
         );
-        label(
-            p,
-            LEFT + 52.0,
-            y + 2.0,
-            &shown,
-            12.0,
-            crate::theme::text_soft(),
-        );
+        label(p, value_x, y + 2.0, &shown, 12.0, crate::theme::text_soft());
         y += 30.0;
 
         section(p, y, "After a capture");

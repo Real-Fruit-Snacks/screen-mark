@@ -2,15 +2,15 @@
 
 ## Supported versions
 
-Only the latest release on the `2.x` line gets fixes. Anything older: upgrade first, then report if it still reproduces.
+Screen Mark receives fixes on the latest 2.x release. If you use an older version, check whether the issue still occurs in the current release.
 
 ## Reporting
 
-Do not open a public issue. Use [GitHub private vulnerability reporting](https://github.com/Real-Fruit-Snacks/screen-mark/security/advisories/new).
+Keep report details private. If **Report a vulnerability** appears under **Security**, send the report there. Otherwise, [request a private contact](https://github.com/Real-Fruit-Snacks/.github/issues/new?title=Private%20contact%20request). That request is public. Leave out the details and any attachments.
 
-Include what you found, how to reproduce it, and what you think it lets an attacker do. A suggested fix is welcome but not required.
+In the private report, include the app version, operating system, observed behavior and impact. Use a sample image and remove personal information before sharing logs or screenshots.
 
-I acknowledge reports within 48 hours and give a first assessment within a week. The fix ships as soon as it is ready; disclosure timing is agreed with you.
+I acknowledge reports within 48 hours and give a first assessment within a week. We’ll agree on disclosure timing together.
 
 ## In scope
 

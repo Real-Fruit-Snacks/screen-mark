@@ -122,7 +122,7 @@ fn set_enabled_linux(enabled: bool, exe_path: Option<&std::path::Path>) -> Resul
         }
         // Quote Exec so paths containing spaces survive desktop-entry parsing.
         let content = format!(
-            "[Desktop Entry]\nType=Application\nName=screen-mark\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=Screen Mark\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
             exe.display()
         );
         std::fs::write(&path, content).map_err(|e| e.to_string())

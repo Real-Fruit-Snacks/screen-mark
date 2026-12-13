@@ -43,7 +43,7 @@ impl ApplicationHandler for Probe {
         }
         // Hidden until the bridge is attached, as in the app.
         let attrs = WindowAttributes::default()
-            .with_title("screen-mark Settings")
+            .with_title("Screen Mark Settings")
             .with_inner_size(winit::dpi::LogicalSize::new(WIN_W, WIN_H))
             .with_resizable(false)
             .with_active(false)

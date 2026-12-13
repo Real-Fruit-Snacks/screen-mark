@@ -1,14 +1,15 @@
 ## What changed
 
-<!-- One paragraph. Link the issue: Fixes #123 -->
+<!-- Which action or outcome changes for someone using Screen Mark? Link the issue if there is one. -->
 
 ## How I tested it
 
-<!-- OS and version, what you ran, what you saw. "cargo test passes" is a start, not an answer. -->
+<!-- List the operating system, steps and observed result. Use a sample image for screenshots. -->
 
-## Checklist
+## Before review
 
-- [ ] `cargo test`, `cargo clippy -- -D warnings`, `cargo fmt --check` pass locally
-- [ ] Test added or updated under `tests/`
-- [ ] `CHANGELOG.md` has a line under `Unreleased`
-- [ ] README updated if a command, key, or config key changed
+- [ ] Ran `cargo test --locked`, `cargo clippy --locked -- -D warnings` and `cargo fmt --check` for Rust changes.
+- [ ] Added or updated tests for behavior changes.
+- [ ] Checked affected screens with a keyboard in both themes.
+- [ ] Updated the usage guide, README and Unreleased notes where needed.
+- [ ] Checked the diff for local files, personal data and generated build output.

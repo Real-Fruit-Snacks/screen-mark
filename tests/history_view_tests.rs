@@ -301,7 +301,7 @@ fn every_capture_is_described_for_a_screen_reader() {
     let home = Home::with_captures("describe", 6);
     let mut v = HistoryView::new();
     let snap = v.snapshot();
-    assert_eq!(snap.title, "screen-mark History");
+    assert_eq!(snap.title, "Screen Mark History");
     assert_eq!(
         snap.controls.len(),
         12,

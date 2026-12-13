@@ -5,7 +5,7 @@ fn main() {
     {
         let mut res = winres::WindowsResource::new();
         res.set_icon("assets/icon.ico");
-        res.set("ProductName", "screen-mark");
+        res.set("ProductName", "Screen Mark");
         res.set("CompanyName", "Real-Fruit-Snacks");
         res.set("FileDescription", env!("CARGO_PKG_DESCRIPTION"));
         res.set("LegalCopyright", "Copyright 2026 Real-Fruit-Snacks");

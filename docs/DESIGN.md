@@ -16,7 +16,7 @@ The landscape is Afterglow from Real-Fruit-Snacks. The frame encloses the sun, a
 
 ## Reproduce the assets
 
-Use a local checkout of `Real-Fruit-Snacks/rfs-brand` v3.0.0 next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. From this repository, run
+Use the v3.1.0 sources of `Real-Fruit-Snacks/rfs-brand` next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. Run the following from the Screen Mark repository root.
 
 ```sh
 cargo run --locked --example generate_icon

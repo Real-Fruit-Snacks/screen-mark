@@ -1,12 +1,13 @@
 //! Where the log goes, and what happens on a panic.
 //!
 //! The tray app has no console on Windows (`windows_subsystem = "windows"`),
-//! so what `tracing` writes to stdout is lost exactly when it is needed: a
+//! so what `tracing` writes to stderr is lost exactly when it is needed: a
 //! hotkey that does nothing, a capture that fails. Everything is therefore
 //! also appended to `screen-mark.log`, next to the history. The log holds
 //! messages and file paths, never image data or recognised text.
 
 use std::fs::{File, OpenOptions};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -45,7 +46,8 @@ pub fn open_log(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
 
-/// Start logging to stdout (as before) and to the log file. `RUST_LOG`
+/// Keep stdout available for command output. Send logs to stderr and the file.
+/// `RUST_LOG`
 /// picks the level (`debug`, `screen_mark=trace`, ...); the default is info.
 /// A log file that can't be opened is skipped, never fatal.
 pub fn init() {
@@ -61,7 +63,11 @@ pub fn init() {
     });
     let _ = tracing_subscriber::registry()
         .with(filter)
-        .with(tracing_subscriber::fmt::layer())
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(io::stderr)
+                .with_ansi(io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()),
+        )
         .with(to_file)
         .try_init();
 }
@@ -95,9 +101,9 @@ pub fn install_panic_hook() {
 pub fn panic_message() -> String {
     match log_path() {
         Some(p) => format!(
-            "screen-mark hit an internal error and has to close.\n\nDetails are in {}",
+            "Screen Mark hit an internal error and has to close.\n\nDetails are in {}",
             p.display()
         ),
-        None => "screen-mark hit an internal error and has to close.".to_string(),
+        None => "Screen Mark hit an internal error and has to close.".to_string(),
     }
 }

@@ -1,4 +1,4 @@
-/* RFS Cyclorama Dawn Drop-In Motion Controller (v3.0.0, zero dependencies).
+/* RFS Cyclorama Dawn Drop-In Motion Controller (v3.1.0, zero dependencies).
    Progressive enhancement for:
    - [data-rfs-radio-jump]  : 60fps compositor ballistic arc for Reticle Jump & Aperture Hop radios
    - [data-rfs-segmented]   : Sliding segmented cue bar indicator sync

@@ -30,7 +30,7 @@ ONLY = sys.argv[2] if len(sys.argv) > 2 else ""
 W, H = 1920, 1080
 LEFT_RGB = (0x20, 0x50, 0xA0)
 RIGHT_RGB = (0xA0, 0x40, 0x20)
-POPUP_NAME = "screen-mark notification"
+POPUP_NAME = "Screen Mark notification"
 ARTIFACTS = os.environ.get("E2E_ARTIFACTS", os.path.join(tempfile.gettempdir(), "sm-e2e-artifacts"))
 
 
@@ -69,8 +69,8 @@ def windows(name):
 
 
 def overlays():
-    """The capture overlay (the tray icon is also called screen-mark)."""
-    return [w for w in windows("screen-mark") if geometry(w)[2] > 400]
+    """The full-size capture overlay, distinct from the tray icon."""
+    return [w for w in windows("Screen Mark") if geometry(w)[2] > 400]
 
 
 def geometry(win):
@@ -410,7 +410,7 @@ def test_rebinding_in_settings_takes_effect_immediately(app):
     time.sleep(0.3)
     save_artifact(root_png(), "settings-rebound.png")
     click_in(sw, 352, 526)  # Save & Close
-    wait_for(lambda: not windows("screen-mark Settings"), what="settings to close")
+    wait_for(lambda: not windows("Screen Mark Settings"), what="settings to close")
     wait_for(lambda: 'screenshot = "Ctrl+Alt+P"' in app.config(), what="config written")
     app.wait_log("Global hotkey Screenshot registered: Ctrl+Alt+P")
     time.sleep(0.4)
@@ -423,13 +423,24 @@ def test_rebinding_in_settings_takes_effect_immediately(app):
 def test_settings_can_capture_the_current_hotkey_itself(app):
     # While listening, the app's own grabs are released, so pressing the
     # current region hotkey binds it instead of opening the overlay.
+    # Some XKB maps put F12 on several levels. Asking xdotool for the
+    # keysym can synthesize an extra Alt. Use the display's actual keycode
+    # for both the binding and the capture, keeping the expected chord exact.
+    from Xlib import XK, display
+    connection = display.Display()
+    try:
+        f12 = connection.keysym_to_keycode(XK.XK_F12)
+        assert f12, "the test display needs an F12 key"
+    finally:
+        connection.close()
+    shortcut = f"ctrl+shift+{f12}"
     app.ready()
     sw = open_settings_from_tray(app)
     click_in(sw, 269, 66)
     time.sleep(0.3)
     click_in(sw, 280, 163)  # Screenshot row
     app.wait_log("Global hotkeys suspended")
-    key("ctrl+shift+F12")
+    key(shortcut)
     time.sleep(0.3)
     click_in(sw, 280, 135)  # Region row
     time.sleep(0.2)
@@ -441,7 +452,7 @@ def test_settings_can_capture_the_current_hotkey_itself(app):
     assert 'region = "Ctrl+Shift+S"' in app.config(), app.config()
     app.wait_log("Global hotkey Screenshot registered: Ctrl+Shift+F12")
     time.sleep(0.4)  # the grab reaches the X server on the hotkey thread's next poll
-    key("ctrl+shift+F12")
+    key(shortcut)
     wait_for(app.files, 5, what="capture from Ctrl+Shift+F12")
 
 
@@ -469,7 +480,7 @@ def test_a_taken_hotkey_is_reported_and_fixable_from_the_popup(app_factory):
         # The region hotkey still works.
         # Clicking the popup opens Settings on the Keys tab.
         click_in(popup, 200, 40)
-        sw = wait_for(lambda: windows("screen-mark Settings"), what="settings")[0]
+        sw = wait_for(lambda: windows("Screen Mark Settings"), what="settings")[0]
         time.sleep(0.4)
         save_artifact(root_png(), "taken-settings.png")
         click_in(sw, 280, 163)
@@ -558,7 +569,7 @@ def test_system_notifications_go_to_dbus(app_factory):
         def capture_notice():
             if os.path.exists(received):
                 with open(received) as notices:
-                    return next((line for line in notices if line.startswith("screen-mark|Saved and copied|")), None)
+                    return next((line for line in notices if line.startswith("Screen Mark|Saved and copied|")), None)
 
         text = wait_for(capture_notice, 5, what="the saved capture notification")
         icon = text.strip().rsplit("|", 1)[1]
@@ -707,7 +718,7 @@ def test_marking_up_an_image_file_saves_it(app_factory):
 def test_a_cli_delay_counts_down_on_screen(app_factory):
     out = os.path.join(tempfile.mkdtemp(), "later.png")
     app = app_factory(DEFAULT, args=("capture", "--delay", "2", "--save", out))
-    wait_for(lambda: windows("screen-mark Countdown"), 3, what="the countdown")
+    wait_for(lambda: windows("Screen Mark Countdown"), 3, what="the countdown")
     wait_for(lambda: app.proc.poll() is not None, 8, what="the process to exit")
     assert app.proc.returncode == 0, app.log()
     from PIL import Image
@@ -813,7 +824,7 @@ def tray_menu(app, index):
 
 def open_settings_from_tray(app):
     tray_menu(app, 13)  # Settings
-    sw = wait_for(lambda: windows("screen-mark Settings"), 5, what="settings window")[0]
+    sw = wait_for(lambda: windows("Screen Mark Settings"), 5, what="settings window")[0]
     sh("xdotool", "windowactivate", "--sync", sw, check=False)
     sh("xdotool", "windowfocus", "--sync", sw, check=False)
     time.sleep(0.4)

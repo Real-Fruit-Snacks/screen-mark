@@ -38,7 +38,7 @@ impl Countdown {
         };
 
         let attrs = WindowAttributes::default()
-            .with_title("screen-mark Countdown")
+            .with_title("Screen Mark Countdown")
             .with_inner_size(winit::dpi::PhysicalSize::new(CD_SIZE, CD_SIZE))
             .with_position(winit::dpi::PhysicalPosition::new(x, y))
             .with_decorations(false)

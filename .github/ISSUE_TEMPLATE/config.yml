@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Security report
-    url: https://github.com/Real-Fruit-Snacks/screen-mark/security/advisories/new
-    about: Private reporting for vulnerabilities. Do not open a public issue.
+  - name: Report a security issue
+    url: https://github.com/Real-Fruit-Snacks/screen-mark/security/policy
+    about: See how to contact the maintainer privately. Keep reports out of public issues.

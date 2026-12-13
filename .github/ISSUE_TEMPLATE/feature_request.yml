@@ -1,5 +1,5 @@
 name: Feature request
-description: Something screen-mark should do and does not
+description: Suggest an improvement to Screen Mark
 labels: ["enhancement"]
 
 body:
@@ -7,7 +7,7 @@ body:
     id: problem
     attributes:
       label: The problem
-      description: What you are trying to do and where screen-mark stops you. Concrete beats general.
+      description: What are you trying to do? Which step gets in the way?
       placeholder: "When I capture a window on my second monitor, ..."
     validations:
       required: true
@@ -16,7 +16,7 @@ body:
     id: proposal
     attributes:
       label: What you would change
-      description: Command, key, setting, or behaviour. Optional; the problem matters more.
+      description: Describe the shortcut, setting or behavior you have in mind.
     validations:
       required: false
 

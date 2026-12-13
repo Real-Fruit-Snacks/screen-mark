@@ -325,6 +325,9 @@ function position(e) {
 }
 canvas.onpointerdown = e => {
   if (e.button || !e.isPrimary) return;
+  // We set focus ourselves. A compatibility mousedown would return it to
+  // the canvas and close the text field as soon as it opens.
+  e.preventDefault();
   canvas.focus({preventScroll:true});
   discard();
   canvas.setPointerCapture(e.pointerId);

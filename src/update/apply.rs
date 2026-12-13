@@ -29,7 +29,7 @@ pub enum Kind {
     Replace,
     /// Owned by a package manager, which is named.
     Managed(&'static str),
-    /// In a folder screen-mark can't write to.
+    /// In a folder Screen Mark can't write to.
     ReadOnly,
     /// A debug build.
     Development,
@@ -47,7 +47,7 @@ impl Kind {
             Self::Msi | Self::Replace => None,
             Self::Managed(by) => Some(format!("this copy was installed by {by}; update it there")),
             Self::ReadOnly => {
-                Some("screen-mark can't write to the folder it is installed in".into())
+                Some("Screen Mark can't write to the folder it is installed in".into())
             }
             Self::Development => Some("this is a development build".into()),
         }
@@ -57,7 +57,7 @@ impl Kind {
 /// The running program and how it was installed.
 pub fn running_copy() -> Result<(PathBuf, Kind), Error> {
     let exe = std::env::current_exe().map_err(|e| {
-        Error::Install(format!("can't tell where screen-mark is running from: {e}"))
+        Error::Install(format!("can't tell where Screen Mark is running from: {e}"))
     })?;
     let kind = if cfg!(debug_assertions) {
         Kind::Development
@@ -281,7 +281,7 @@ fn clear(old: &Path) -> Result<(), Error> {
     if old.exists() {
         fs::remove_file(old).map_err(|_| {
             Error::Install(
-                "an earlier update is waiting for screen-mark to restart; restart it first".into(),
+                "an earlier update is waiting for Screen Mark to restart; restart it first".into(),
             )
         })?;
     }
@@ -347,7 +347,8 @@ fn reports_version(program: &Path, version: Version) -> Result<(), Error> {
     if let Some(mut out) = child.stdout.take() {
         let _ = out.read_to_string(&mut said);
     }
-    let expected = format!("screen-mark {version}");
+    // Match the executable's --version output, including the package slug.
+    let expected = format!("{} {version}", env!("CARGO_PKG_NAME"));
     if status.success() && said.lines().any(|line| line.trim() == expected) {
         Ok(())
     } else {
