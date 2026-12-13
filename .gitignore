@@ -21,6 +21,15 @@ Thumbs.db
 
 # Tooling state
 .omc/
+.codex/
+.impeccable/
+AGENTS.md
+AGENTS.override.md
+
+# The README uses SVG covers. Only the dark social image is published.
+/docs/assets/cover-dark.png
+/docs/assets/cover-light.png
+/docs/assets/social-light.png
 
 # Environment
 .env
@@ -31,6 +40,7 @@ docs/superpowers/
 
 # Release artifacts
 release/
+/public/
 
 # Nested repo (development only)
 screen-mark/

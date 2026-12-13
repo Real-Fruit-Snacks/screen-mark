@@ -2,6 +2,10 @@
 
 All notable changes to screen-mark will be documented in this file.
 
+## Unreleased
+
+- The repository and website now exclude local review files and unused image exports.
+
 ## [2.5.0] - 2026-12-13
 
 ### Desktop
