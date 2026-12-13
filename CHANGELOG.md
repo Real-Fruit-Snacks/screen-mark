@@ -2,7 +2,7 @@
 
 Changes to Screen Mark for Windows and Linux.
 
-## Unreleased
+## [2.5.1] - 2026-12-13
 
 - Selecting Dark or Light in Settings now keeps the chosen theme, even on a second press. Mouse, keyboard and screen reader controls select the same option.
 - Settings now identifies the update source and shows the line thickness in pixels. Desktop notifications, window titles and the Windows installer use the same product name.
