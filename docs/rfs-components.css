@@ -1,4 +1,4 @@
-/* RFS Cyclorama Dawn Drop-In Component Kit v3.1.0 (load after rfs.css).
+/* RFS Cyclorama Dawn Drop-In Component Kit v3.1.1 (load after rfs.css).
    Provides reusable buttons, D · Terminal Token badges, underlines, highlights,
    keycaps, callouts, inputs, syntax roles, stroke icons + opt-in icon motion,
    animated hardware controls (checkboxes, switches, jumping radios, faders),
@@ -2191,19 +2191,32 @@ button.rfs-chip, input.rfs-input, select.rfs-select { min-block-size: 44px; }
 }
 
 @media (forced-colors: active) {
-  .rfs-btn-horizon,
-  .rfs-btn-beacon,
-  .rfs-btn-steel,
-  .rfs-btn-fault,
-  .rfs-chip[aria-pressed="true"] {
-    background: Highlight;
+  /* Pair the system selection colors without a canvas backplate hiding the label. */
+  :is(.rfs-btn-horizon, .rfs-btn-beacon, .rfs-btn-steel, .rfs-btn-fault, .rfs-chip[aria-pressed="true"]):not(:disabled) {
+    forced-color-adjust: none;
     color: HighlightText;
+    background: Highlight;
     border: 1px solid ButtonBorder;
+  }
+  .rfs-btn-horizon::before { display: none; }
+  .rfs-chip[aria-pressed="true"] .k { color: inherit; }
+  :is(.rfs-btn-horizon, .rfs-btn-beacon, .rfs-btn-steel, .rfs-btn-fault):not(:disabled):hover {
+    text-decoration: underline;
+    text-underline-offset: .22em;
+    filter: none;
+  }
+  :is(.rfs-btn, .rfs-chip):disabled, .rfs-chip[aria-pressed]:disabled {
+    color: GrayText;
+    border-color: GrayText;
+    background: ButtonFace;
+    opacity: 1;
   }
   .rfs-mark-beacon,
   .rfs-mark-steel {
+    forced-color-adjust: none;
     background: Mark;
     color: MarkText;
+    border-bottom-color: MarkText;
   }
   dialog.rfs-dialog,
   .rfs-toast,
