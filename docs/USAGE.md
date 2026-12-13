@@ -104,6 +104,18 @@ Everything on the release page works with no internet access. Only Imgur upload 
 - **Updates:** copy a release's downloads, `latest.json` and `latest.json.sig` into one folder on an internal web server or a file share, and that folder can serve updates. Point screen-mark at it with `url` under `[updates]` (see [Updating](#updating)).
 - **Checksums:** `SHA256SUMS.txt` lists the release's downloads. Check with `sha256sum -c SHA256SUMS.txt --ignore-missing` on Linux, or compare `Get-FileHash <file>` in PowerShell.
 
+### Linux application menu
+
+The Linux archive includes the executable, a desktop entry and a 256 px icon.
+Run `./screen-mark` from the extracted folder, or install all three files for your account.
+For the launcher, make sure `~/.local/bin` is on your desktop session’s `PATH`. From the extracted folder, run
+
+```sh
+install -Dm755 screen-mark ~/.local/bin/screen-mark
+install -Dm644 screen-mark.png ~/.local/share/icons/hicolor/256x256/apps/screen-mark.png
+install -Dm644 screen-mark.desktop ~/.local/share/applications/screen-mark.desktop
+```
+
 ### Building With No Internet
 
 A release carries only the built downloads, so fetch the source and the crates it depends on while online, then carry the folder across:

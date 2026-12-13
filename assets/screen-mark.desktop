@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Mark
+Comment=Capture and annotate screenshots
+TryExec=screen-mark
+Exec=screen-mark
+Icon=screen-mark
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=screenshot;capture;annotate;redact;

@@ -10,6 +10,24 @@
 /// The AppUserModelID screen-mark uses for its process and its toasts.
 pub const APP_ID: &str = "RealFruitSnacks.screen-mark";
 
+fn icon_path() -> Option<std::path::PathBuf> {
+    let home = crate::config::home_override()
+        .or_else(|| dirs::data_local_dir().map(|d| d.join("screen-mark")))?;
+    Some(home.join("notify-icon.png"))
+}
+
+/// Both system notification services need a file. Refresh old installs once
+/// and let notifications work without artwork on a read-only filesystem.
+fn notification_icon() -> Option<std::path::PathBuf> {
+    let path = icon_path()?;
+    let current = include_bytes!("../assets/icon.png").as_slice();
+    if std::fs::read(&path).ok().as_deref() != Some(current) {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        std::fs::write(&path, current).ok()?;
+    }
+    Some(path)
+}
+
 /// Show a system notification. Errors are logged, not returned: a missing
 /// notification daemon must never break a capture.
 pub fn system(title: &str, body: &str) {
@@ -24,6 +42,9 @@ pub fn system(title: &str, body: &str) {
     #[cfg(target_os = "linux")]
     {
         n.appname("screen-mark");
+        if let Some(path) = notification_icon() {
+            n.icon(&path.to_string_lossy());
+        }
     }
     if let Err(e) = n.show() {
         tracing::warn!("System notification failed: {e}");
@@ -70,17 +91,7 @@ mod win {
     }
 
     pub fn register() {
-        // The icon has to be a file; write the embedded PNG next to history.
-        let icon = dirs::data_local_dir().map(|d| d.join("screen-mark").join("notify-icon.png"));
-        if let Some(ref path) = icon {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let current = include_bytes!("../assets/icon.png").as_slice();
-            if std::fs::read(path).ok().as_deref() != Some(current) {
-                let _ = std::fs::write(path, current);
-            }
-        }
+        let icon = super::notification_icon();
         let sub = HSTRING::from(key_path());
         let mut key = HKEY::default();
         let ok = unsafe {
@@ -130,8 +141,8 @@ mod win {
     pub fn unregister() {
         let sub = HSTRING::from(key_path());
         let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(sub.as_ptr())) };
-        if let Some(d) = dirs::data_local_dir() {
-            let _ = std::fs::remove_file(d.join("screen-mark").join("notify-icon.png"));
+        if let Some(path) = super::icon_path() {
+            let _ = std::fs::remove_file(path);
         }
     }
 }

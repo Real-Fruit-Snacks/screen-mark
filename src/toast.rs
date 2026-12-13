@@ -291,11 +291,12 @@ pub fn render(spec: &Spec, scale: f32) -> Pixmap {
     }
 
     let max_w = pw as f32 - tx - pad;
+    let offset = if spec.hint.is_empty() { 9.0 * s } else { 0.0 };
     let title = fit_end(&spec.title, 14.0 * s, max_w);
     text(
         &mut p,
         tx,
-        14.0 * s,
+        14.0 * s + offset,
         &title,
         14.0 * s,
         crate::theme::text_normal(),
@@ -310,7 +311,7 @@ pub fn render(spec: &Spec, scale: f32) -> Pixmap {
     text(
         &mut p,
         tx,
-        37.0 * s,
+        37.0 * s + offset,
         &detail,
         12.0 * s,
         crate::theme::text_soft(),
