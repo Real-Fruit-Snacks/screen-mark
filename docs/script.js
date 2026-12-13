@@ -62,23 +62,10 @@ $('#command').onclick = async function () {
 };
 
 // The sample uses the same 24-unit symbols, keys and presets as the desktop toolbar.
-const tools = [
-  ['select','V','Region','Drag a box to crop the export. Undo to restore the previous bounds.'],
-  ['arrow','A','Arrow','Drag from the tail to the point you want to mark.'],
-  ['rectangle','R','Rectangle','Drag across the area you want to frame.'],
-  ['circle','C','Circle','Drag to fit an ellipse around a detail.'],
-  ['rounded-rect','O','Rounded rectangle','Drag to draw a box with rounded corners.'],
-  ['line','L','Line','Drag between any two points.'],
-  ['pencil','P','Pencil','Draw a freehand stroke.'],
-  ['highlight','H','Highlight','Drag to lay translucent colour over the sample.'],
-  ['spotlight','F','Spotlight','Drag a box to dim everything outside it.'],
-  ['text','T','Text','Choose a position, type a label, then press Enter.'],
-  ['pixelate','B','Pixelate','Drag to obscure details. Use Redact to cover private information.'],
-  ['step-marker','N','Step marker','Click or tap to add the next numbered step.'],
-  ['eyedropper','I','Eyedropper','Pick a colour from the image for the next drawing.'],
-  ['measurement','M','Measurement','Drag to measure a distance in image pixels.'],
-  ['redact','X','Redact','Drag to cover an area with a solid black box.']
-];
+const tools = Array.from(document.querySelectorAll('#shortcuts li'), entry => [
+  entry.dataset.tool, entry.querySelector('kbd').textContent,
+  entry.querySelector('span').textContent, entry.dataset.hint
+]);
 const presets = {Red:'#ff5c6c',Blue:'#74b8e8',Green:'#3ddc97',Yellow:'#ffc247',Violet:'#b78cff'};
 const demo = $('#demo'), canvas = $('canvas'), input = $('#text');
 const {width: W, height: H} = canvas;
@@ -106,9 +93,6 @@ for (const tool of tools) {
   button.innerHTML = `<svg class="icon" aria-hidden="true"><use href="assets/tools.svg#i-${id}"/></svg>`;
   button.onclick = () => select(tool);
   $('#palette').append(button);
-  const li = document.createElement('li');
-  li.innerHTML = `<kbd>${key}</kbd>${label}`;
-  $('#shortcuts').append(li);
 }
 function pick(value) {
   colour = value;

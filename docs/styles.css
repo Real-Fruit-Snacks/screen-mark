@@ -15,8 +15,9 @@ h3 { font-size: 1.22rem; letter-spacing: -.024em }
 button, a { -webkit-tap-highlight-color: transparent }
 button { font: inherit; cursor: pointer; border: 0; background: transparent; color: inherit; padding: 0 }
 button:disabled { opacity: .38; cursor: default }
-a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: .22em }
-a:hover { color: var(--orange) }
+/* Button links keep their component ink in every interaction state. */
+a:where(:not(.rfs-btn)) { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: .22em }
+a:where(:not(.rfs-btn)):hover { color: var(--orange) }
 a.rfs-btn, .brand, nav a { text-decoration: none }
 code,kbd { font: 500 .88em/1.5 var(--rfs-font-mono); overflow-wrap: anywhere }
 kbd { padding: 3px 7px; color: var(--ink); background: var(--rfs-raised); border: var(--line); border-bottom-width: 2px; border-radius: 4px }
@@ -90,8 +91,12 @@ canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; asp
 .help { gap: 18px; padding: 14px 20px; border-top: var(--line); color: var(--rfs-mute) }
 .help strong { white-space: nowrap; color: var(--blue) }
 #hint { overflow-wrap: anywhere }
-#shortcuts { list-style: none; display: grid; padding: 0; grid-template-columns: repeat(auto-fit,minmax(192px,1fr)); margin: 24px 0; gap: 14px }
-#shortcuts kbd { display: inline-block; text-align: center; min-width: 30px; margin-right: 8px }
+#guide { padding-top: 26px; border-top: var(--line) }
+#guide h3 { line-height: 1.3 }
+#guide p { margin-top: 10px; max-width: 78ch; color: var(--rfs-mute) }
+#shortcuts { list-style: none; display: grid; padding: 0; grid-template-columns: repeat(5, 1fr); margin: 24px 0; gap: 14px }
+#shortcuts li { display: flex; align-items: center; gap: 10px }
+#shortcuts kbd { display: inline-block; text-align: center; min-width: 32px; color: var(--blue) }
 .features { margin-block: 36px }
 .features h3 { margin: 14px 0 10px }
 .privacy { display: flex; gap: 12px; align-items: center; background: var(--rfs-raised); padding: 16px 20px; border-radius: 6px }
@@ -117,6 +122,9 @@ footer .brand { font-size: 1.06rem }
 footer a { color: var(--rfs-mute) }
 @media (min-width: 1700px) {
   .landscape { right: -23%; width: 104%; mask-image: linear-gradient(90deg,transparent,#0002 16%,black 43%,black 82%,transparent) }
+}
+@media (max-width: 1100px) {
+  #shortcuts { grid-template-columns: repeat(3, 1fr) }
 }
 @media (max-width: 1030px) {
   .shortcuts .icon { display: none }
@@ -148,6 +156,7 @@ footer a { color: var(--rfs-mute) }
   .packages { grid-template-columns: 1fr }
 }
 @media (max-width: 740px) {
+  #shortcuts { grid-template-columns: repeat(2, 1fr) }
   .wrap { width: 90% }
   .navlinks a:first-child,.navlinks .repo { display: none }
   nav .brand { font-size: 1.05rem; gap: 7px }
@@ -186,9 +195,11 @@ footer a { color: var(--rfs-mute) }
   .studio .buttons:last-child { gap: 12px }
   #colors { gap: 8px }
   .buttons .icon { width: 21px; height: 21px }
-  #shortcuts { grid-template-columns: 1fr 1fr; font-size: .88rem; gap: 8px }
+  #shortcuts { font-size: .9rem; gap: 10px 8px }
+  #shortcuts li { gap: 6px }
 }
 @media (max-width: 365px) {
+  #shortcuts { grid-template-columns: 1fr }
   .shortcuts article div { text-align: left }
   .shortcuts h3 { float: none; margin-bottom: 10px }
   .meta span { margin: 0 1px }

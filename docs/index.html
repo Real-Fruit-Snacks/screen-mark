@@ -30,7 +30,7 @@
   <link rel="stylesheet" href="assets/rfs-fonts.css">
   <link rel="stylesheet" href="rfs.css">
   <link rel="stylesheet" href="rfs-components.css">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2.5.0-2">
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Screen Mark",
      "url":"https://real-fruit-snacks.github.io/screen-mark/","softwareVersion":"2.5.0","operatingSystem":"Windows 10, Windows 11, Linux",
@@ -39,7 +39,7 @@
      "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
   </script>
   <script defer src="rfs-motion.js"></script>
-  <script defer src="script.js"></script>
+  <script defer src="script.js?v=2.5.0-2"></script>
 </head>
 <body class="rfs-shell">
   <a class="skip" href="#top">Skip to content</a>
@@ -108,11 +108,28 @@
         </div>
         <div class="help"><strong id="tool-name"></strong><span id="hint" role="status"></span></div>
       </div>
-      <details id="guide"><summary>Tool shortcuts and keyboard controls <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-chevron-down"/></svg></summary>
-        <p>Focus the sample and press a tool’s key. Use the arrow keys to position the crosshair. Press Enter to start and again to finish. Hold Shift for smaller steps. Escape cancels a mark.</p>
-        <ul id="shortcuts"></ul>
+      <section id="guide" aria-labelledby="guide-title">
+        <h3 id="guide-title">Tool shortcuts and keyboard controls</h3>
+        <p>Focus the sample and press a tool’s key. Move the crosshair with the arrow keys. Press Enter to start and again to finish. Hold Shift for smaller steps or press Escape to cancel.</p>
+        <ul id="shortcuts">
+          <li data-tool="select" data-hint="Drag a box to crop the export. Undo to restore the previous bounds."><kbd>V</kbd><span>Region</span></li>
+          <li data-tool="arrow" data-hint="Drag from the tail to the point you want to mark."><kbd>A</kbd><span>Arrow</span></li>
+          <li data-tool="rectangle" data-hint="Drag across the area you want to frame."><kbd>R</kbd><span>Rectangle</span></li>
+          <li data-tool="circle" data-hint="Drag to fit an ellipse around a detail."><kbd>C</kbd><span>Circle</span></li>
+          <li data-tool="rounded-rect" data-hint="Drag to draw a box with rounded corners."><kbd>O</kbd><span>Rounded rectangle</span></li>
+          <li data-tool="line" data-hint="Drag between any two points."><kbd>L</kbd><span>Line</span></li>
+          <li data-tool="pencil" data-hint="Draw a freehand stroke."><kbd>P</kbd><span>Pencil</span></li>
+          <li data-tool="highlight" data-hint="Drag to lay translucent colour over the sample."><kbd>H</kbd><span>Highlight</span></li>
+          <li data-tool="spotlight" data-hint="Drag a box to dim everything outside it."><kbd>F</kbd><span>Spotlight</span></li>
+          <li data-tool="text" data-hint="Choose a position, type a label, then press Enter."><kbd>T</kbd><span>Text</span></li>
+          <li data-tool="pixelate" data-hint="Drag to obscure details. Use Redact to cover private information."><kbd>B</kbd><span>Pixelate</span></li>
+          <li data-tool="step-marker" data-hint="Click or tap to add the next numbered step."><kbd>N</kbd><span>Step marker</span></li>
+          <li data-tool="eyedropper" data-hint="Pick a colour from the image for the next drawing."><kbd>I</kbd><span>Eyedropper</span></li>
+          <li data-tool="measurement" data-hint="Drag to measure a distance in image pixels."><kbd>M</kbd><span>Measurement</span></li>
+          <li data-tool="redact" data-hint="Drag to cover an area with a solid black box."><kbd>X</kbd><span>Redact</span></li>
+        </ul>
         <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#annotation-tools">Full desktop tool reference <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a>
-      </details>
+      </section>
     </section>
     <section class="wrap block" id="features" aria-labelledby="desktop">
       <p class="kicker">Desktop app</p>
