@@ -175,6 +175,7 @@ pub struct SettingsView {
     hits: Vec<HitRect>,
     /// Every control of the current tab, in reading order (see `Widget`).
     widgets: Vec<Widget>,
+    tool_icons: crate::icons::IconCache,
     /// The control with keyboard focus: its action, and which of the
     /// widgets with that action it is (the two theme buttons share one).
     focus: Option<(Action, usize)>,
@@ -210,6 +211,7 @@ impl SettingsView {
             loaded,
             hits: Vec::new(),
             widgets: Vec::new(),
+            tool_icons: crate::icons::IconCache::new(),
             focus: None,
             focus_ring: false,
             hovered: None,
@@ -840,11 +842,12 @@ impl SettingsView {
         self.hits.clear();
         self.widgets.clear();
 
+        crate::icons::draw_mark(&mut p, LEFT, 12., 28.);
         label(
             &mut p,
-            LEFT,
-            20.0,
-            "screen-mark settings",
+            LEFT + 38.,
+            17.0,
+            "Screen Mark   /   Settings",
             16.0,
             crate::theme::text_normal(),
         );
@@ -856,7 +859,8 @@ impl SettingsView {
             let tx = LEFT + i as f32 * tab_w;
             let active = *tab == self.tab;
             if active {
-                fill(&mut p, tx, tab_y, tab_w, 32.0, crate::theme::bg_3());
+                fill(&mut p, tx, tab_y, tab_w, 32.0, crate::theme::bg_2());
+                fill(&mut p, tx, tab_y + 30., tab_w, 2., crate::theme::accent());
             } else if self.is_hovered(tx, tab_y, tab_w, 32.0) {
                 fill(&mut p, tx, tab_y, tab_w, 32.0, crate::theme::bg_2());
             }
@@ -993,7 +997,7 @@ impl SettingsView {
         for (i, &(name, r, g, b)) in COLOR_CHOICES.iter().enumerate() {
             let sx = LEFT + i as f32 * 38.0;
             if self.config.general.default_color == name {
-                fill(p, sx - 3.0, y - 3.0, 34.0, 34.0, crate::theme::accent());
+                outline(p, sx - 3., y - 3., 34., 34., crate::theme::text_normal());
             } else if self.is_hovered(sx, y, 28.0, 28.0) {
                 fill(p, sx - 2.0, y - 2.0, 32.0, 32.0, crate::theme::bg_4());
             }
@@ -1070,8 +1074,15 @@ impl SettingsView {
         // a folder (a share at work, say) can be picked here.
         let from = self.config.updates.url.trim().to_string();
         let shown = if from.is_empty() { "GitHub" } else { &from };
-        label(p, LEFT, y + 6.0, "From", 12.0, crate::theme::text_muted());
-        let btn_x = WIN_W as f32 - LEFT - 70.0 - 6.0 - 66.0;
+        label(
+            p,
+            LEFT,
+            y + 6.0,
+            "Updates",
+            12.0,
+            crate::theme::text_muted(),
+        );
+        let btn_x = WIN_W as f32 - LEFT - 70.0 - if from.is_empty() { 0. } else { 72. };
         let path_w = btn_x - (LEFT + 52.0) - 8.0;
         let path = crate::toast::fit_middle(shown, 12.0, path_w);
         label(
@@ -1184,7 +1195,7 @@ impl SettingsView {
             format!("{folder} (default)")
         };
         label(p, LEFT, y + 6.0, "Folder", 12.0, crate::theme::text_muted());
-        let btn_x = WIN_W as f32 - LEFT - 70.0 - 6.0 - 66.0;
+        let btn_x = WIN_W as f32 - LEFT - 70.0 - 72.;
         let path_w = btn_x - (LEFT + 52.0) - 8.0;
         let path = crate::toast::fit_middle(&shown, 12.0, path_w);
         label(
@@ -1516,10 +1527,39 @@ impl SettingsView {
             crate::theme::text_soft(),
         );
         y += 24.0;
+        let right = WIN_W as f32 - LEFT;
+        label(
+            p,
+            right - measure_text_width("Shortcut", 12.),
+            CONTENT_TOP,
+            "Shortcut",
+            12.,
+            crate::theme::text_muted(),
+        );
         // 22 apart: fifteen tools have to fit above the footer.
         let entries = self.config.toolbar.entries();
         for (i, (_, name, on)) in entries.iter().enumerate() {
             self.checkbox(p, y, name, *on, Action::ToggleToolbar(i));
+            let color = if *on {
+                crate::theme::text_soft()
+            } else {
+                crate::theme::text_faint()
+            };
+            if let Some(icon) = crate::overlay::toolbar::BUTTONS[i].icon.and_then(|id| {
+                self.tool_icons
+                    .get_or_render(id, 18, &crate::theme::hex(color))
+            }) {
+                crate::icons::blend_pixmap(p, icon, LEFT as i32 + 26, y as i32);
+            }
+            let binding = display_binding(&self.config.binding(KeyId::Tool(i)));
+            label(
+                p,
+                right - measure_text_width(&binding, 12.),
+                y + 2.,
+                &binding,
+                12.,
+                color,
+            );
             y += 22.0;
         }
     }
@@ -1569,6 +1609,7 @@ impl SettingsView {
             crate::theme::bg_3()
         };
         fill(p, x, y, w, h, bg);
+        outline(p, x, y, w, h, crate::theme::border_strong());
         let tw = measure_text_width(text, 12.0);
         label(
             p,
@@ -1592,7 +1633,7 @@ impl SettingsView {
         text: &str,
         action: Action,
     ) {
-        crate::theme::fill_cta_gradient(p, x, y, w, h);
+        fill(p, x, y, w, h, crate::theme::beacon());
         if self.is_hovered(x, y, w, h) {
             outline(p, x, y, w, h, crate::theme::text_normal());
         }
@@ -1603,7 +1644,7 @@ impl SettingsView {
             y + (h - 12.0) / 2.0 - 1.0,
             text,
             12.0,
-            crate::theme::CTA_INK,
+            crate::theme::text_on_accent(),
         );
         self.widget((x, y, w, h), action, Role::Button, text, None);
     }
@@ -1611,6 +1652,16 @@ impl SettingsView {
     fn checkbox(&mut self, p: &mut Pixmap, y: f32, text: &str, on: bool, action: Action) {
         let size = 16.0;
         let hovered = self.is_hovered(LEFT, y - 2.0, WIN_W as f32 - LEFT * 2.0, 22.0);
+        if hovered {
+            fill(
+                p,
+                LEFT - 4.,
+                y - 2.,
+                WIN_W as f32 - LEFT * 2. + 8.,
+                22.,
+                crate::theme::bg_2(),
+            );
+        }
         fill(
             p,
             LEFT,
@@ -1625,7 +1676,9 @@ impl SettingsView {
                 crate::theme::bg_3()
             },
         );
-        if on {
+        if !on {
+            outline(p, LEFT, y + 1., size, size, crate::theme::border_strong());
+        } else {
             // A drawn tick (the UI font has no check mark).
             let mut pb = PathBuilder::new();
             pb.move_to(LEFT + 3.5, y + 9.0);
@@ -1644,7 +1697,12 @@ impl SettingsView {
         }
         label(
             p,
-            LEFT + size + 10.0,
+            LEFT + size
+                + if matches!(action, Action::ToggleToolbar(_)) {
+                    36.
+                } else {
+                    10.
+                },
             y + 1.0,
             text,
             13.0,

@@ -247,3 +247,38 @@ fn toolbar_hit_test_returns_none_outside() {
     let result = toolbar.hit_test(Point::new(0.0, 0.0));
     assert_eq!(result, None);
 }
+
+#[test]
+fn all_actions_remain_visible_and_clickable_at_capture_edges() {
+    use screen_mark::overlay::toolbar::BUTTON_COUNT;
+    let sel = Selection {
+        x: 1150.,
+        y: 460.,
+        width: 90.,
+        height: 100.,
+    };
+    for width in [480., 640., 1024., 1280., 1920.] {
+        for count in [1, 12, BUTTON_COUNT] {
+            let t = Toolbar::position_in(&sel, width, 600., count);
+            for i in 0..count {
+                let (x, y, w, h) = t.button_rect(i);
+                assert!(x >= 0. && y >= 0. && x + w <= width && y + h <= 600.);
+                assert_eq!(
+                    t.hit_test_dynamic(Point::new(x + w / 2., y + h / 2.), count),
+                    Some(i)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn toolbar_help_uses_the_configured_keys() {
+    use screen_mark::{config::Config, keys::KeyId, overlay::toolbar::tooltips};
+    let mut cfg = Config::default();
+    cfg.set_binding(KeyId::Tool(1), "J".into());
+    cfg.set_binding(KeyId::Save, String::new());
+    let labels = tooltips(&cfg.key_report());
+    assert_eq!(labels[1], "Arrow (J)");
+    assert_eq!(labels.last().unwrap(), "Save");
+}

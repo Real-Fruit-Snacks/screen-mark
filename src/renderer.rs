@@ -875,7 +875,12 @@ fn render_toolbar(
 ) {
     let visible = &state.visible_buttons;
     let visible_count = visible.len();
-    let toolbar = Toolbar::position_for_dynamic(selection, pixmap.height() as f32, visible_count);
+    let toolbar = Toolbar::position_in(
+        selection,
+        pixmap.width() as f32,
+        pixmap.height() as f32,
+        visible_count,
+    );
     let presets = Color::presets();
     // The bar and the shadow that sits a pixel right of it and two below.
     drawn.add(Area::around(
@@ -960,11 +965,14 @@ fn render_toolbar(
         if group(pair[0]) == group(pair[1]) {
             continue;
         }
-        let (bx, _, bw, _) = toolbar.button_rect(vis_idx);
+        let (bx, by, bw, bh) = toolbar.button_rect(vis_idx);
+        if toolbar.button_rect(vis_idx + 1).1 != by {
+            continue;
+        }
         let sep_x = bx + bw + TOOLBAR_PADDING / 2.0;
         let mut pb = PathBuilder::new();
-        pb.move_to(sep_x, toolbar.y + 8.0);
-        pb.line_to(sep_x, toolbar.y + toolbar.height - 8.0);
+        pb.move_to(sep_x, by + 4.);
+        pb.line_to(sep_x, by + bh - 4.);
         if let Some(path) = pb.finish() {
             let mut paint = Paint::default();
             paint.set_color(sep_color);
@@ -977,6 +985,7 @@ fn render_toolbar(
         }
     }
 
+    let hovered = toolbar.hit_test_dynamic(state.last_mouse_pos, visible_count);
     // --- Render each button ---
     for (vis_idx, &i) in visible.iter().enumerate() {
         let (bx, by, bw, bh) = toolbar.button_rect(vis_idx);
@@ -988,43 +997,24 @@ fn render_toolbar(
             _ => false,
         };
 
-        // Button background: rounded rect
-        let btn_radius = 5.0;
-        if let Some(btn_path) = rounded_rect_path(bx, by, bw, bh, btn_radius) {
-            if is_active {
-                // Active: filled highlight
-                let mut fill = Paint::default();
-                fill.set_color(crate::theme::skia(crate::theme::accent(), 0.3));
-                fill.anti_alias = true;
-                pixmap.fill_path(
-                    &btn_path,
-                    &fill,
-                    tiny_skia::FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-                // Active border glow
-                let mut glow = Paint::default();
-                glow.set_color(crate::theme::skia(crate::theme::accent(), 0.7));
-                glow.anti_alias = true;
-                let glow_stroke = Stroke {
-                    width: 1.5,
-                    ..Stroke::default()
-                };
-                pixmap.stroke_path(&btn_path, &glow, &glow_stroke, Transform::identity(), None);
+        // A solid selection stays visible over both bright and dark captures.
+        if let Some(path) = rounded_rect_path(bx, by, bw, bh, 5.0) {
+            let color = if is_active {
+                crate::theme::accent()
+            } else if hovered == Some(vis_idx) {
+                crate::theme::bg_4()
             } else {
-                // Inactive: subtle hover-ready background
-                let mut fill = Paint::default();
-                fill.set_color(crate::theme::skia(crate::theme::text_normal(), 0.08));
-                fill.anti_alias = true;
-                pixmap.fill_path(
-                    &btn_path,
-                    &fill,
-                    tiny_skia::FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-            }
+                crate::theme::bg_3()
+            };
+            let mut fill = Paint::default();
+            fill.set_color(crate::theme::skia(color, 1.0));
+            pixmap.fill_path(
+                &path,
+                &fill,
+                tiny_skia::FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
 
         // --- SVG icon rendering for tool buttons and action buttons ---
@@ -1038,8 +1028,8 @@ fn render_toolbar(
         };
         if let Some(name) = icon {
             let icon_size = (bw - 12.0).max(12.0) as u32;
-            let active_hex = crate::theme::hex(crate::theme::text_normal());
-            let inactive_hex = crate::theme::hex(crate::theme::text_muted());
+            let active_hex = crate::theme::hex(crate::theme::text_on_accent());
+            let inactive_hex = crate::theme::hex(crate::theme::text_normal());
             let color_hex = if is_active {
                 active_hex.as_str()
             } else {
@@ -1078,7 +1068,26 @@ fn render_toolbar(
                         Transform::identity(),
                         None,
                     );
-                    // Border (darker for light colors, lighter for dark)
+                    if is_active {
+                        let mut tick = PathBuilder::new();
+                        tick.move_to(bx + 11., by + 16.);
+                        tick.line_to(bx + 15., by + 20.);
+                        tick.line_to(bx + 22., by + 12.);
+                        if let Some(path) = tick.finish() {
+                            paint.set_color(tiny_skia::Color::BLACK);
+                            pixmap.stroke_path(
+                                &path,
+                                &paint,
+                                &Stroke {
+                                    width: 2.,
+                                    ..Default::default()
+                                },
+                                Transform::identity(),
+                                None,
+                            );
+                        }
+                    }
+                    // Keep a visible rim on the swatch.
                     let border_alpha = if r + g + b > 2.0 { 0.3 } else { 0.5 };
                     let mut border = Paint::default();
                     border.set_color(
@@ -1097,10 +1106,9 @@ fn render_toolbar(
     }
 
     // --- Tooltip for hovered button ---
-    let mouse = crate::geometry::Point::new(state.last_mouse_pos.x, state.last_mouse_pos.y);
-    if let Some(vis_idx) = toolbar.hit_test_dynamic(mouse, visible_count) {
+    if let Some(vis_idx) = hovered {
         let btn_idx = visible[vis_idx];
-        let label = BUTTONS.get(btn_idx).map(|d| d.tooltip).unwrap_or("");
+        let label = state.tooltips[btn_idx].as_str();
 
         if !label.is_empty() {
             let (btn_x, _btn_y, btn_w, _btn_h) = toolbar.button_rect(vis_idx);
@@ -1117,7 +1125,11 @@ fn render_toolbar(
             let tip_x = (btn_x + btn_w / 2.0 - tip_w / 2.0)
                 .max(toolbar.x)
                 .min(toolbar.x + toolbar.width - tip_w);
-            let tip_y = toolbar.y - tip_h - 6.0;
+            let tip_y = if toolbar.y >= tip_h + 6. {
+                toolbar.y - tip_h - 6.
+            } else {
+                toolbar.y + toolbar.height + 6.
+            };
 
             // Background pill
             if let Some(bg) = rounded_rect_path(tip_x, tip_y, tip_w, tip_h, 4.0) {

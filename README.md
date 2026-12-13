@@ -1,31 +1,46 @@
 # screen-mark
 
-Screenshot capture and annotation in pure Rust
+Screenshot capture and annotation for Windows and Linux
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-dark.svg">
-  <img alt="screen-mark taking a screenshot: Ctrl+Shift+S dims the screen, a region is dragged over a chart with its size shown, then an arrow, a box and step marker 1 are drawn from the toolbar, and Ctrl+C copies it, closing the overlay with a Copied popup" src="docs/assets/panel-light.svg" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/cover-light.svg">
+  <img src="docs/assets/cover-dark.svg" width="100%" alt="Screen Mark crop frame and orange arrow over an alpine sunrise">
 </picture>
 
-```sh
-cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --locked
-```
+[Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v2.5.0](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v2.5.0) · [What changed](CHANGELOG.md)
 
-- **Direct native binary:** Built with `winit` and `tiny-skia` — no web view, no background service, zero telemetry. Prebuilt Windows `.msi`/`.zip` and Linux `.tar.gz` binaries ship on [Releases](https://github.com/Real-Fruit-Snacks/screen-mark/releases/latest).
-- **Three global hotkeys:** `Ctrl+PrintScreen` captures and copies the active monitor, `Ctrl+Shift+S` opens the region/window annotation overlay, and `Shift+PrintScreen` repeats the last region.
-- **15 annotation tools + history:** Arrows, shapes, text, step markers, highlight, spotlight, pixelate, solid redact, magnifier, Windows OCR, pin-on-top, custom Send commands, and editable 20-capture history.
-- **Offline & verified updates:** Works completely offline; opt-in `screen-mark update` verifies Ed25519 signatures and SHA-256 hashes before replacing itself.
-- **Similar to:** ShareX, Greenshot or Flameshot, as one small native screenshot tool with no web view, account or tracking.
-- **Platforms:** Windows 10/11 (primary) and Linux (X11 + Wayland screenshot portal).
+## Get started
+
+| Platform | Download |
+| --- | --- |
+| Windows 10 and 11, x64 | [MSI installer](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.msi) or [portable ZIP](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.zip) |
+| Linux, x64 · experimental | [tar.gz archive](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-linux-x64.tar.gz) and [dependencies](docs/USAGE.md#offline-and-air-gapped-use) |
+
+Start `screen-mark` and press **Ctrl+Shift+S**. Click a window or drag a region.
+Press **A** to draw an arrow, **N** to number a step or **X** to cover private details.
+Use **Ctrl+C** to copy or **Ctrl+S** to save.
+
+On Wayland, bind a desktop shortcut to `screen-mark capture`.
+
+## Everyday shortcuts
+
+- **Ctrl+PrintScreen** saves and copies the monitor under the pointer.
+- **Shift+PrintScreen** captures the last region again.
+- **History** keeps up to 20 captures with editable markup. Turn it off in Settings.
+- **`screen-mark edit image.png`** opens a file. Omit the path to annotate a clipboard image.
+
+Captures stay local unless you share them. No account or telemetry.
 
 ## Documentation
 
-- [Project Page](https://real-fruit-snacks.github.io/screen-mark/)
-- [Usage, Tools, Updating & Known Issues](docs/USAGE.md)
-- [Configuration (`config.toml`), Logs & Source Layout](docs/CONFIGURATION.md)
-- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
-- [Issues](https://github.com/Real-Fruit-Snacks/screen-mark/issues): questions and bug reports
+[Usage and troubleshooting](docs/USAGE.md) · [Configuration](docs/CONFIGURATION.md) · [Issues](https://github.com/Real-Fruit-Snacks/screen-mark/issues)
+
+To build from source, install Rust 1.88 or later and the [platform dependencies](docs/USAGE.md#building-with-no-internet), then run
+
+```sh
+cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --tag v2.5.0 --locked
+```
 
 ## License
 
-Free to use, modify, and share under the [MIT License](LICENSE).
+[MIT](LICENSE)

@@ -991,8 +991,9 @@ impl OverlayState {
     /// The markup toolbar, once there is a selection to hang it on.
     pub fn toolbar(&self) -> Option<Toolbar> {
         self.selection.as_ref().map(|sel| {
-            Toolbar::position_for_dynamic(
+            Toolbar::position_in(
                 sel,
+                self.screenshot.width as f32,
                 self.screenshot.height as f32,
                 self.visible_buttons.len(),
             )

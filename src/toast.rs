@@ -284,17 +284,10 @@ pub fn render(spec: &Spec, scale: f32) -> Pixmap {
             );
         }
         tx = bx + box_w + 14.0 * s;
-    } else if spec.kind == Kind::Error {
-        // A plain "!" mark keeps error cards from looking empty.
-        text(
-            &mut p,
-            tx + 2.0 * s,
-            20.0 * s,
-            "!",
-            30.0 * s,
-            crate::theme::red(),
-        );
-        tx += 26.0 * s;
+    } else {
+        let side = 36.0 * s;
+        crate::icons::draw_mark(&mut p, tx, (ph as f32 - side) * 0.5, side);
+        tx += side + 12.0 * s;
     }
 
     let max_w = pw as f32 - tx - pad;

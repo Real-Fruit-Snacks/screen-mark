@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "screen-mark",
     version,
-    about = "Screenshot capture and annotation in pure Rust"
+    about = "Screenshot capture and annotation for Windows and Linux"
 )]
 pub struct Cli {
     #[command(subcommand)]

@@ -2,6 +2,11 @@
 
 Complete CLI commands, annotation tools, workflow details, updater verification, offline/air-gapped instructions, tested environments, and known issues for `screen-mark`. See [CONFIGURATION.md](CONFIGURATION.md) for all `config.toml` keys.
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/panel-light.svg">
+  <img src="assets/panel-dark.svg" width="100%" alt="Select a region, mark it with an arrow, a box and a numbered step, then copy it.">
+</picture>
+
 ## Commands & Hotkeys
 
 | Command | Does |

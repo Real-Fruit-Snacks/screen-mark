@@ -28,7 +28,7 @@ pub enum ButtonAction {
 /// Static definition of one toolbar button.
 pub struct ButtonDef {
     pub action: ButtonAction,
-    /// Lucide icon name rendered by icons.rs; None for color swatches.
+    /// Screen Mark sprite name rendered by icons.rs; None for color swatches.
     pub icon: Option<&'static str>,
     pub tooltip: &'static str,
 }
@@ -41,82 +41,82 @@ pub const BUTTONS: [ButtonDef; BUTTON_COUNT] = [
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Select),
         icon: Some("select"),
-        tooltip: "Select (V)",
+        tooltip: "Select",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Arrow),
         icon: Some("arrow"),
-        tooltip: "Arrow (A)",
+        tooltip: "Arrow",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Rectangle),
         icon: Some("rectangle"),
-        tooltip: "Rectangle (R)",
+        tooltip: "Rectangle",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Circle),
         icon: Some("circle"),
-        tooltip: "Circle (C)",
+        tooltip: "Circle",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::RoundedRect),
         icon: Some("rounded-rect"),
-        tooltip: "Rounded Rect (O)",
+        tooltip: "Rounded Rect",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Line),
         icon: Some("line"),
-        tooltip: "Line (L)",
+        tooltip: "Line",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Pencil),
         icon: Some("pencil"),
-        tooltip: "Pencil (P)",
+        tooltip: "Pencil",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Highlight),
         icon: Some("highlight"),
-        tooltip: "Highlight (H)",
+        tooltip: "Highlight",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Spotlight),
         icon: Some("spotlight"),
-        tooltip: "Spotlight (F)",
+        tooltip: "Spotlight",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Text),
         icon: Some("text"),
-        tooltip: "Text (T)",
+        tooltip: "Text",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Pixelate),
         icon: Some("pixelate"),
-        tooltip: "Pixelate (B)",
+        tooltip: "Pixelate",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::StepMarker),
         icon: Some("step-marker"),
-        tooltip: "Step Marker (N)",
+        tooltip: "Step Marker",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Eyedropper),
         icon: Some("eyedropper"),
-        tooltip: "Eyedropper (I)",
+        tooltip: "Eyedropper",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Measurement),
         icon: Some("measurement"),
-        tooltip: "Measurement (M)",
+        tooltip: "Measurement",
     },
     ButtonDef {
         action: ButtonAction::Tool(ToolKind::Redact),
         icon: Some("redact"),
-        tooltip: "Redact: solid box (X)",
+        tooltip: "Redact: solid box",
     },
     ButtonDef {
         action: ButtonAction::Style,
         icon: Some("style-outline"),
-        tooltip: "Style: outline, dashed or filled (D)",
+        tooltip: "Shape style",
     },
     ButtonDef {
         action: ButtonAction::Color(0),
@@ -166,12 +166,12 @@ pub const BUTTONS: [ButtonDef; BUTTON_COUNT] = [
     ButtonDef {
         action: ButtonAction::Copy,
         icon: Some("copy"),
-        tooltip: "Copy (Ctrl+C)",
+        tooltip: "Copy",
     },
     ButtonDef {
         action: ButtonAction::Save,
         icon: Some("save"),
-        tooltip: "Save (Ctrl+S)",
+        tooltip: "Save",
     },
 ];
 
@@ -183,6 +183,34 @@ pub struct Toolbar {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+/// Resolve shortcuts once, when the overlay opens. A remapped or unbound key
+/// must never advertise the default shortcut in the hover label.
+pub fn tooltips(report: &crate::keys::Report) -> Vec<String> {
+    use crate::keys::KeyId;
+
+    BUTTONS
+        .iter()
+        .enumerate()
+        .map(|(i, button)| {
+            let key = match button.action {
+                ButtonAction::Tool(_) => KeyId::Tool(i),
+                ButtonAction::Color(_) => return button.tooltip.to_owned(),
+                ButtonAction::Style => KeyId::Style,
+                ButtonAction::Ocr => KeyId::Ocr,
+                ButtonAction::Upload => KeyId::Upload,
+                ButtonAction::Send => KeyId::Send,
+                ButtonAction::Pin => KeyId::Pin,
+                ButtonAction::Copy => KeyId::Copy,
+                ButtonAction::Save => KeyId::Save,
+            };
+            match report.binding(key) {
+                Some(binding) => format!("{} ({binding})", button.tooltip),
+                None => button.tooltip.to_owned(),
+            }
+        })
+        .collect()
 }
 
 impl Toolbar {
@@ -210,7 +238,7 @@ impl Toolbar {
         let width = Self::toolbar_width_dynamic(visible_count);
         let height = TOOLBAR_HEIGHT;
 
-        // Center horizontally on the selection, clamped to screen bounds
+        // The width-aware layout is used for live captures.
         let x = (selection.x + (selection.width - width) / 2.0).max(0.0);
 
         // Place below the selection by default
@@ -226,6 +254,40 @@ impl Toolbar {
         Self {
             x,
             y,
+            width,
+            height,
+        }
+    }
+
+    /// Keep the whole toolbar on the capture, including the last row of actions.
+    pub fn position_in(
+        selection: &Selection,
+        screen_width: f32,
+        screen_height: f32,
+        count: usize,
+    ) -> Self {
+        let capacity = ((screen_width - TOOLBAR_PADDING) / (BUTTON_SIZE + TOOLBAR_PADDING))
+            .floor()
+            .max(1.) as usize;
+        let rows = count.div_ceil(capacity).max(1);
+        let columns = count.div_ceil(rows);
+        let width = Self::toolbar_width_dynamic(columns);
+        let height = rows as f32 * TOOLBAR_HEIGHT;
+        let x = (selection.x + (selection.width - width) * 0.5)
+            .round()
+            .clamp(0., (screen_width - width).max(0.));
+        let below = selection.y + selection.height + TOOLBAR_PADDING;
+        let above = selection.y - TOOLBAR_PADDING - height;
+        let y = if below + height <= screen_height
+            || (above < 0. && screen_height - below > selection.y)
+        {
+            below.min(screen_height - height)
+        } else {
+            above
+        };
+        Self {
+            x,
+            y: y.max(0.).round(),
             width,
             height,
         }
@@ -258,8 +320,12 @@ impl Toolbar {
 
     /// Get the rectangle (x, y, width, height) for a button by index.
     pub fn button_rect(&self, index: usize) -> (f32, f32, f32, f32) {
-        let bx = self.x + TOOLBAR_PADDING + (index as f32) * (BUTTON_SIZE + TOOLBAR_PADDING);
-        let by = self.y + (self.height - BUTTON_SIZE) / 2.0;
+        let pitch = BUTTON_SIZE + TOOLBAR_PADDING;
+        let columns = ((self.width - TOOLBAR_PADDING) / pitch).round().max(1.) as usize;
+        let bx = self.x + TOOLBAR_PADDING + (index % columns) as f32 * pitch;
+        let by = self.y
+            + (index / columns) as f32 * TOOLBAR_HEIGHT
+            + (TOOLBAR_HEIGHT - BUTTON_SIZE) / 2.;
         (bx, by, BUTTON_SIZE, BUTTON_SIZE)
     }
 }

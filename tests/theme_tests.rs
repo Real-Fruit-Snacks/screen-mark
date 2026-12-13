@@ -1,4 +1,4 @@
-//! The palette is Cyclorama Dawn v2.1.0 (Real-Fruit-Snacks/rfs-brand). These tests pin the
+//! The palette is Cyclorama Dawn v3.0.0 (Real-Fruit-Snacks/rfs-brand). These tests pin the
 //! values that are verbatim from the brand tokens and check its one hard rule:
 //! every accent passes WCAG AA (>= 4.5:1) as text on the page background.
 
@@ -33,11 +33,11 @@ fn dark_matches_cyclorama_dawn() {
     let _mode = MODE.lock().unwrap_or_else(|e| e.into_inner());
     theme::set_mode(ThemeMode::Dark);
     assert_eq!(theme::bg_0(), (0x05, 0x05, 0x07), "bg");
-    assert_eq!(theme::bg_1(), (0x0d, 0x0e, 0x12), "surface");
-    assert_eq!(theme::bg_2(), (0x16, 0x18, 0x20), "raised");
-    assert_eq!(theme::border(), (0x24, 0x28, 0x34), "line");
-    assert_eq!(theme::text_normal(), (0xf2, 0xf4, 0xf8), "text");
-    assert_eq!(theme::text_muted(), (0x8f, 0x95, 0xa6), "mute");
+    assert_eq!(theme::bg_1(), (0x0c, 0x0c, 0x10), "surface");
+    assert_eq!(theme::bg_2(), (0x14, 0x14, 0x1a), "raised");
+    assert_eq!(theme::border(), (0x27, 0x27, 0x2e), "line");
+    assert_eq!(theme::text_normal(), (0xf4, 0xf5, 0xf8), "text");
+    assert_eq!(theme::text_muted(), (0xb3, 0xb5, 0xc0), "mute");
     assert_eq!(theme::accent(), (0xff, 0x92, 0x54), "Beacon Orange");
     assert_eq!(theme::accent_alt(), (0xff, 0xc2, 0x47), "Amber");
     assert_eq!(theme::red(), (0xff, 0x5c, 0x6c), "Signal Crimson");
@@ -49,10 +49,10 @@ fn light_matches_cyclorama_dawn() {
     theme::set_mode(ThemeMode::Light);
     assert_eq!(theme::bg_0(), (0xf5, 0xf7, 0xf9), "bg");
     assert_eq!(theme::bg_1(), (0xff, 0xff, 0xff), "surface");
-    assert_eq!(theme::bg_2(), (0xe9, 0xee, 0xf3), "raised");
-    assert_eq!(theme::border(), (0xcb, 0xd3, 0xdd), "line");
-    assert_eq!(theme::text_normal(), (0x11, 0x14, 0x1b), "text");
-    assert_eq!(theme::text_muted(), (0x53, 0x5b, 0x69), "mute");
+    assert_eq!(theme::bg_2(), (0xe3, 0xe8, 0xee), "raised");
+    assert_eq!(theme::border(), (0xcf, 0xd5, 0xdc), "line");
+    assert_eq!(theme::text_normal(), (0x0d, 0x10, 0x16), "text");
+    assert_eq!(theme::text_muted(), (0x47, 0x4d, 0x59), "mute");
     assert_eq!(theme::accent(), (0xad, 0x3d, 0x0a), "Beacon Orange");
     assert_eq!(theme::accent_alt(), (0x88, 0x58, 0x00), "Amber");
     assert_eq!(theme::red(), (0xb9, 0x1c, 0x2e), "Signal Crimson");
@@ -70,6 +70,7 @@ fn accents_pass_aa_on_every_surface_in_both_modes() {
             ("red", theme::red()),
             ("text_normal", theme::text_normal()),
             ("text_muted", theme::text_muted()),
+            ("text_faint", theme::text_faint()),
         ] {
             // Every foreground token passes strict WCAG AA (>= 4.5:1) on both page and card.
             for (surf, bg) in [("bg_0", theme::bg_0()), ("bg_1", theme::bg_1())] {

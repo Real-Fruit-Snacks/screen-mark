@@ -1,4 +1,4 @@
-"""Draw the README's animated panel: docs/assets/panel-dark.svg and panel-light.svg.
+"""Draw the usage guide's animated panel: docs/assets/panel-dark.svg and panel-light.svg.
 
 The panel acts out one capture in a 12 s loop, the way the app does it: Ctrl+Shift+S dims the
 screen, a region is dragged out with its live W x H readout, the toolbar comes up, an arrow (A),
@@ -17,6 +17,7 @@ through <img> can't load fonts. Run from the repo root:
 import math
 import os
 import sys
+import re
 
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
@@ -25,15 +26,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, "..", "assets", "fonts")
 OUT = os.path.join(HERE, "..", "assets")
 
-# RFS Cyclorama Dawn v2.1.0 (LX 263 Dark and LX 512 Light); the overlay's dim is the app's
+# RFS Cyclorama Dawn v3.0.0 (LX 263 Dark and LX 512 Light); the overlay's dim is the app's
 # (40% black), on Light 30% of the cool charcoal ink, as on the website (docs/DESIGN.md).
 THEMES = {
-    "dark": dict(bg="#050507", plate="#0D0E12", raised="#161820", line="#242834", strong="#5D6476", ink="#F2F4F8",
-                 mute="#8F95A6", ember="#FF9254", on_ember="#050507", mint="#3DDC97", steel="#1F547A",
+    "dark": dict(bg="#050507", plate="#0C0C10", raised="#14141A", line="#27272E", strong="#62646D", ink="#F4F5F8",
+                 mute="#B3B5C0", ember="#FF9254", on_ember="#050507", mint="#3DDC97", steel="#1F547A",
                  beacon="#F06E2B", dim="#000000", dim_a=0.40),
-    "light": dict(bg="#F5F7F9", plate="#FFFFFF", raised="#E9EEF3", line="#CBD3DD", strong="#76808F", ink="#11141B",
-                  mute="#535B69", ember="#AD3D0A", on_ember="#FFFFFF", mint="#15794D", steel="#164669",
-                  beacon="#BD4811", dim="#11141B", dim_a=0.30),
+    "light": dict(bg="#F5F7F9", plate="#FFFFFF", raised="#E3E8EE", line="#CFD5DC", strong="#6E7682", ink="#0D1016",
+                  mute="#474D59", ember="#AD3D0A", on_ember="#FFFFFF", mint="#127247", steel="#164669",
+                  beacon="#AD3D0A", dim="#0D1016", dim_a=0.30),
 }
 # The app's five annotation presets: Signal Crimson red, Glacial Steel blue, Mint green, Amber yellow, violet mauve.
 PRESETS = ["#ff5c6c", "#74b8e8", "#3ddc97", "#ffc247", "#b78cff"]
@@ -48,7 +49,7 @@ SEL0, SEL1 = (500, 100), (812, 288)       # where the drag starts and ends: 312 
 ARROW = ((556, 140), (656, 190))          # tail, tip
 BOX = (664, 132, 46, 132)                 # x, y, w, h: around the tallest bar
 MARK = (734, 132)                         # step marker centre
-TOOLS = "VARCLPHNT"                       # a slice of the 24-button toolbar
+TOOLS = "VARCLPHNT"                       # a slice of the desktop toolbar
 # The story, in seconds.
 T_KEY, T_DIM, T_DRAG, T_SEL, T_BAR = 0.4, 0.8, 1.2, 2.4, 2.7
 T_ARROW, T_ARROW_END = 3.1, 3.9
@@ -129,6 +130,18 @@ def keycap(label, x, y, c, lit):
     stroke, fill, ink = (c["ember"], c["raised"], c["ink"]) if lit else (c["line"], c["plate"], c["mute"])
     return (f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="26" rx="6" fill="{fill}" stroke="{stroke}"/>'
             + text(label, x + w / 2, y + 18, 14, MONO, ink, anchor="middle"), w)
+
+
+with open(os.path.join(OUT, "tools.svg"), encoding="utf-8") as sprite:
+    SYMBOLS = dict(re.findall(r'<symbol id="i-([^"]+)"[^>]*>(.*?)</symbol>', sprite.read()))
+TOOL_NAMES = dict(zip(TOOLS, ["select", "arrow", "rectangle", "circle", "line", "pencil",
+                              "highlight", "step-marker", "text"], strict=True))
+
+
+def glyph(key, x, y, ink):
+    body = SYMBOLS[TOOL_NAMES[key]].replace("currentColor", ink)
+    return (f'<g transform="translate({x-9} {y-9}) scale(.75)" fill="none" stroke="{ink}" '
+            f'stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter">{body}</g>')
 
 
 def build(theme):
@@ -243,12 +256,12 @@ def build(theme):
     mx, my = MARK
     o.append(f'<g class="mark"><circle cx="{mx}" cy="{my}" r="14" fill="{PRESETS[YELLOW]}"/>{text("1", mx, my + 5.5, 16, SANS, "#050507", anchor="middle")}</g>')
 
-    # --- the toolbar under the selection: tool keys, then the five presets ---
+    # --- the toolbar under the selection: tool icons, then the five presets ---
     tb_w = len(TOOLS) * 30 + 22 + len(PRESETS) * 26 + 16
     tb_x, tb_y = (ax0 + ax1) / 2 - tb_w / 2, ay1 + 40
     g = [f'<rect x="{tb_x:.1f}" y="{tb_y}" width="{tb_w}" height="40" rx="10" fill="{c["plate"]}" stroke="{c["line"]}"/>']
     for i, ch in enumerate(TOOLS):
-        g.append(text(ch, tb_x + 23 + i * 30, tb_y + 25, 14, MONO, c["mute"], anchor="middle"))
+        g.append(glyph(ch, tb_x + 23 + i * 30, tb_y + 20, c["ink"]))
     sep = tb_x + 8 + len(TOOLS) * 30 + 11
     g.append(f'<rect x="{sep:.1f}" y="{tb_y + 9}" width="1" height="22" fill="{c["line"]}"/>')
     sw0 = sep + 12
@@ -259,7 +272,7 @@ def build(theme):
         i = TOOLS.index(ch)
         cx = tb_x + 23 + i * 30
         g.append(f'<g class="{cls}"><rect x="{cx - 12:.1f}" y="{tb_y + 7}" width="24" height="26" rx="6" fill="{c["ember"]}"/>'
-                 + text(ch, cx, tb_y + 25, 14, MONO, c["on_ember"], anchor="middle")
+                 + glyph(ch, cx, tb_y + 20, c["on_ember"])
                  + f'<rect x="{sw0 + preset * 26 - 3:.1f}" y="{tb_y + 7}" width="26" height="26" rx="7" fill="none" stroke="{c["ink"]}" stroke-width="2"/></g>')
     o.append(f'<g class="bar">{"".join(g)}</g>')
 

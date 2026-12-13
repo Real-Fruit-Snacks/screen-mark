@@ -2,6 +2,20 @@
 
 All notable changes to screen-mark will be documented in this file.
 
+## [2.5.0] - 2026-12-13
+
+### Desktop
+
+- The markup toolbar wraps on narrow screens and stays inside the right edge of the display. Copy and Save stay within reach.
+- Tooltips and screen-reader labels follow your assigned shortcuts. The Toolbar tab in Settings shows the icon and current key for each tool.
+- The new Screen Mark capture frame and arrow identify the app in the tray, window chrome, installer and notifications. Windows refreshes the notification icon after an upgrade.
+- Dark and light themes have clearer text, controls, selection states and history thumbnails.
+
+### Website
+
+- Try all 15 tools on a sample landscape, then copy or save a PNG without sending the image anywhere.
+- The project page and README now link directly to the Windows installer, portable ZIP and experimental Linux build.
+
 ## [2.4.4] - 2026-11-24
 
 Upgraded the desktop application, installer, taskbar, window, tray, and notification icons to the full Cyclorama Dawn `v2.1.0` tile.

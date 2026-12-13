@@ -29,7 +29,7 @@ pub const WIN_H: u32 = 400;
 
 /// Thumbnail grid layout
 pub const COLS: usize = 4;
-const THUMB_W: u32 = 120;
+const THUMB_W: u32 = (WIN_W - 2 * PADDING as u32 - (COLS as u32 - 1) * GAP as u32) / COLS as u32;
 const THUMB_H: u32 = 80;
 const PADDING: f32 = 16.0;
 const GAP: f32 = 12.0;
@@ -575,10 +575,19 @@ impl HistoryView {
         if self.thumbnails.is_empty() {
             draw_label(
                 &mut pixmap,
-                PADDING,
-                HEADER_H + PADDING + 20.0,
-                "No captures yet.",
-                14.0,
+                (WIN_W as f32 - measure_text_width("No captures yet", 16.)) * 0.5,
+                170.,
+                "No captures yet",
+                16.,
+                crate::theme::text_normal(),
+            );
+            let hint = "Your last 20 captures appear here when History is on.";
+            draw_label(
+                &mut pixmap,
+                (WIN_W as f32 - measure_text_width(hint, 13.)) * 0.5,
+                198.,
+                hint,
+                13.,
                 crate::theme::text_muted(),
             );
         } else {
@@ -729,11 +738,12 @@ impl HistoryView {
             crate::theme::bg_1(),
         );
         crate::theme::draw_horizon_rule(&mut pixmap, 0.0, 0.0, WIN_W as f32, 2.0);
+        crate::icons::draw_mark(&mut pixmap, PADDING, 9., 26.);
         draw_label(
             &mut pixmap,
-            PADDING,
-            14.0,
-            "Recent Captures",
+            PADDING + 36.,
+            13.0,
+            "Screen Mark   /   Recent captures",
             16.0,
             crate::theme::text_normal(),
         );
@@ -772,7 +782,7 @@ impl HistoryView {
                 crate::theme::bg_3()
             };
             fill_rect_rgb(&mut pixmap, cx, cy, cw, ch, bg);
-            let label = "Clear All";
+            let label = "Clear all";
             let tw = measure_text_width(label, 12.0);
             draw_label(
                 &mut pixmap,
@@ -780,7 +790,7 @@ impl HistoryView {
                 cy + 5.0,
                 label,
                 12.0,
-                crate::theme::text_normal(),
+                crate::theme::red(),
             );
         }
         pixmap

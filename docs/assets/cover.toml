@@ -1,22 +1,8 @@
-name        = "screen-mark"
-description = "Screenshot capture and annotation in pure Rust"
+name = "screen-mark"
+description = "Screenshot capture and annotation for Windows and Linux"
 
 [panel]
-kind   = "flow"
-status = ["ok screen-mark_2026-11-05_091412.png"]
-
-[panel.input]
-label = "Capture"
-note  = "Windows · Linux"
-chips = ["Ctrl", "PrintScreen"]
-tone  = "steel-ink"
-
-[panel.tool]
-label = "screen-mark"
-note  = "pure Rust"
-
-[panel.output]
-label = "Annotated PNG"
-note  = "local file"
-value = "091412.png"
-tone  = "mint"
+kind = "art"
+file = "cover-art.svg"
+file_light = "cover-art-light.svg"
+bleed = true
