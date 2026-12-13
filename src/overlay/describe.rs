@@ -69,8 +69,8 @@ impl OverlayState {
         });
         Snapshot {
             title: match self.canvas {
-                Some(_) => "screen-mark: marking up an image".to_string(),
-                None => "screen-mark capture".to_string(),
+                Some(_) => "Screen Mark: marking up an image".to_string(),
+                None => "Screen Mark capture".to_string(),
             },
             controls,
             focus,

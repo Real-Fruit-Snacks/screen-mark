@@ -368,7 +368,7 @@ impl App {
             } else {
                 parts.join(" \u{00b7} ")
             };
-            let spec = Spec::new(Kind::Info, "screen-mark is running", detail)
+            let spec = Spec::new(Kind::Info, "Screen Mark is running", detail)
                 .hint("Change keys in Settings > Keys");
             self.feedback(event_loop, spec, None);
         }
@@ -453,7 +453,7 @@ impl App {
             let (stage, news) = match update::check(&source, running, &update::keys::trusted()) {
                 Ok(Check::Available(release)) => {
                     let version = release.version();
-                    tracing::info!("screen-mark {version} is available");
+                    tracing::info!("Screen Mark {version} is available");
                     let hint = if installs_updates() {
                         "Click to install it, or use the tray menu"
                     } else {
@@ -461,7 +461,7 @@ impl App {
                     };
                     let mut spec = Spec::new(
                         Kind::Info,
-                        format!("screen-mark {version} is available"),
+                        format!("Screen Mark {version} is available"),
                         format!("You have {running}"),
                     )
                     .hint(hint)
@@ -476,7 +476,7 @@ impl App {
                     } else {
                         format!("You have {running}; the newest release is {latest}")
                     };
-                    let spec = Spec::new(Kind::Success, "screen-mark is up to date", detail);
+                    let spec = Spec::new(Kind::Success, "Screen Mark is up to date", detail);
                     (UpdateStage::Unknown, asked.then_some(spec))
                 }
                 Err(e) => {
@@ -505,7 +505,7 @@ impl App {
         if let Some(reason) = kind.reason() {
             // Not a copy screen-mark replaces by itself: say why, and show
             // where the release is unless a package manager brings it.
-            let title = format!("screen-mark {version} is available");
+            let title = format!("Screen Mark {version} is available");
             self.popup(
                 event_loop,
                 Spec::new(Kind::Info, title, sentence(&reason)),
@@ -521,8 +521,8 @@ impl App {
         self.quit_warned = false;
         let spec = Spec::new(
             Kind::Info,
-            format!("Downloading screen-mark {version}"),
-            "screen-mark restarts when it is installed",
+            format!("Downloading Screen Mark {version}"),
+            "Screen Mark will restart after installation",
         );
         self.popup(event_loop, spec, None);
         let status = Arc::clone(&self.update);
@@ -531,7 +531,7 @@ impl App {
             let mut status = lock(&status);
             match result {
                 Ok(()) => {
-                    tracing::info!("screen-mark {version} is installed at {}", exe.display());
+                    tracing::info!("Screen Mark {version} is installed at {}", exe.display());
                     status.stage = UpdateStage::Installed(version, exe);
                 }
                 Err(e) => {
@@ -558,11 +558,11 @@ impl App {
             UpdateStage::Unknown => tray::UPDATE_LABEL.to_string(),
             UpdateStage::Checking => "Checking for updates\u{2026}".to_string(),
             UpdateStage::Available(release) if installs_updates() => {
-                format!("Install screen-mark {}", release.version())
+                format!("Install Screen Mark {}", release.version())
             }
-            UpdateStage::Available(release) => format!("Get screen-mark {}", release.version()),
-            UpdateStage::Installing(version) => format!("Installing screen-mark {version}\u{2026}"),
-            UpdateStage::Installed(version, _) => format!("Restart to use screen-mark {version}"),
+            UpdateStage::Available(release) => format!("Get Screen Mark {}", release.version()),
+            UpdateStage::Installing(version) => format!("Installing Screen Mark {version}\u{2026}"),
+            UpdateStage::Installed(version, _) => format!("Restart to use Screen Mark {version}"),
         };
         if label != self.update_label {
             if let Some(ref tray) = self.tray {
@@ -598,8 +598,8 @@ impl App {
                     // Not in the middle of a capture, and not with pins up.
                     let spec = Spec::new(
                         Kind::Success,
-                        format!("screen-mark {version} is installed"),
-                        "It takes over the next time screen-mark starts",
+                        format!("Screen Mark {version} is installed"),
+                        "The new version starts when you reopen Screen Mark",
                     )
                     .hint("Click to restart now, or use the tray menu")
                     .click(Click::Update);
@@ -622,7 +622,7 @@ impl App {
             Ok(_) => event_loop.exit(),
             Err(e) => self.report_failure(
                 event_loop,
-                "Couldn't restart screen-mark",
+                "Couldn't restart Screen Mark",
                 format!("{e}. Quit and start it again to finish the update."),
             ),
         }
@@ -866,7 +866,7 @@ impl App {
             .with_decorations(false)
             .with_visible(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_title("screen-mark")
+            .with_title("Screen Mark")
             .with_window_icon(window_icon());
         let opened = open_window(event_loop, attrs).and_then(|(window, surface)| {
             let pixmap = tiny_skia::Pixmap::new(w, h)
@@ -1066,7 +1066,7 @@ impl App {
         }
 
         let attrs = WindowAttributes::default()
-            .with_title("screen-mark Settings")
+            .with_title("Screen Mark Settings")
             .with_inner_size(winit::dpi::LogicalSize::new(
                 screen_mark::settings_ui::WIN_W,
                 screen_mark::settings_ui::WIN_H,
@@ -1179,7 +1179,7 @@ impl App {
         }
 
         let attrs = WindowAttributes::default()
-            .with_title("screen-mark \u{2014} History")
+            .with_title("Screen Mark \u{2014} History")
             .with_inner_size(winit::dpi::LogicalSize::new(
                 screen_mark::history_ui::WIN_W,
                 screen_mark::history_ui::WIN_H,
@@ -1533,7 +1533,7 @@ impl App {
                     let version = env!("CARGO_PKG_VERSION");
                     let spec = Spec::new(
                         Kind::Info,
-                        format!("screen-mark {version}"),
+                        format!("Screen Mark {version}"),
                         "github.com/Real-Fruit-Snacks/screen-mark",
                     );
                     self.feedback(event_loop, spec, None);
@@ -1803,13 +1803,13 @@ impl ApplicationHandler for App {
                 }
             }
             // Register hotkeys and say which ones are live (or which failed).
-            // After an update, say that instead of "screen-mark is running".
+            // After an update, say that instead of "Screen Mark is running".
             let updated_from = self.updated_from.take();
             self.apply_hotkeys(event_loop, updated_from.is_none());
             if let (Some(old), true) = (updated_from, self.toast.is_none()) {
                 let spec = Spec::new(
                     Kind::Success,
-                    format!("screen-mark {} is installed", Version::running()),
+                    format!("Screen Mark {} is installed", Version::running()),
                     format!("Updated from {old}"),
                 );
                 self.feedback(event_loop, spec, None);
@@ -2479,8 +2479,8 @@ fn run_tray_app(config: Config, updated_from: Option<String>) {
     #[cfg(target_os = "windows")]
     if !only_instance(updated_from.is_some()) {
         screen_mark::notify::system(
-            "screen-mark",
-            "screen-mark is already running in the system tray",
+            "Screen Mark",
+            "Screen Mark is already running in the system tray",
         );
         return;
     }
@@ -2659,42 +2659,50 @@ fn run_cli_update(check_only: bool, from: Option<String>) {
     let release = match update::check(&source, running, &update::keys::trusted()) {
         Ok(Check::Available(release)) => release,
         Ok(Check::UpToDate { latest }) if latest == running => {
-            println!("screen-mark {running} is up to date.");
+            println!("[ok] Screen Mark {running} is up to date.");
             return;
         }
         Ok(Check::UpToDate { latest }) => {
-            println!("screen-mark {running} is newer than the newest release, {latest}.");
+            println!("[i] Screen Mark {running} is newer than the latest release ({latest}).");
             return;
         }
         Err(e) => {
-            eprintln!("Couldn't check for updates: {e}");
+            eprintln!("[x] Couldn't check for updates: {e}");
             std::process::exit(1);
         }
     };
     let version = release.version();
-    println!("screen-mark {version} is available (this is {running}).");
+    println!("[i] Screen Mark {version} is available. You have {running}.");
     if check_only {
         return;
     }
 
     let installed = update::running_copy().and_then(|(exe, kind)| {
-        println!("Installing it...");
+        println!("[i] Installing Screen Mark {version}...");
         update::install(&release, &exe, kind)
     });
     match installed {
-        Ok(()) => println!(
-            "screen-mark {version} is installed. A screen-mark that is running \
-             keeps the old version until it is restarted."
-        ),
+        Ok(()) => println!("[ok] Screen Mark {version} is installed. Restart the app to use it."),
         Err(e) => {
-            eprintln!("The update wasn't installed: {e}");
-            eprintln!("It can be downloaded from {}", release.page());
+            eprintln!("[x] The update wasn't installed: {e}");
+            eprintln!("[i] Download Screen Mark from {}", release.page());
             std::process::exit(1);
         }
     }
 }
 
 fn main() {
+    // Clap can exit while parsing --help, --version or invalid arguments.
+    // Attach first so these messages reach a Windows terminal, then parse
+    // before opening a log file or printing a startup message.
+    #[cfg(target_os = "windows")]
+    if std::env::args_os().nth(1).is_some() {
+        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
+        HAS_CONSOLE.store(attached, std::sync::atomic::Ordering::Relaxed);
+    }
+    let cli = Cli::parse();
+
     screen_mark::logging::init();
     screen_mark::logging::install_panic_hook();
     tracing::info!("screen-mark {} starting", env!("CARGO_PKG_VERSION"));
@@ -2721,17 +2729,6 @@ fn main() {
                 screen_mark::notify::APP_ID,
             ));
         }
-    }
-
-    let cli = Cli::parse();
-
-    // For CLI subcommands, attach to the parent console so println!/eprintln!
-    // produce visible output (windows_subsystem = "windows" detaches stdout).
-    #[cfg(target_os = "windows")]
-    if cli.command.is_some() {
-        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
-        let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
-        HAS_CONSOLE.store(attached, std::sync::atomic::Ordering::Relaxed);
     }
 
     match cli.command {

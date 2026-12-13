@@ -1,9 +1,13 @@
 # Changelog
 
-All notable changes to screen-mark will be documented in this file.
+Changes to Screen Mark for Windows and Linux.
 
 ## Unreleased
 
+- Selecting Dark or Light in Settings now keeps the chosen theme, even on a second press. Mouse, keyboard and screen reader controls select the same option.
+- Settings now identifies the update source and shows the line thickness in pixels. Desktop notifications, window titles and the Windows installer use the same product name.
+- Help and version commands print just the requested information. Diagnostic logs go to standard error so they stay out of saved command output.
+- The browser preview keeps the text field open when you click the sample. The shortcut guide stays visible and download buttons keep readable labels during hover and press.
 - The repository and website now exclude local review files and unused image exports.
 
 ## [2.5.0] - 2026-12-13

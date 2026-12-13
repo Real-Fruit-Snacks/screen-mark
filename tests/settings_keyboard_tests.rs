@@ -8,6 +8,7 @@ use screen_mark::config::Config;
 use screen_mark::hotkey::Status;
 use screen_mark::keys::{Binding, Key, KeyId, KeyPress, Mods, Named};
 use screen_mark::settings_ui::{Action, Outcome, Role, SettingsView, Tab, WIN_H, WIN_W};
+use screen_mark::theme::ThemeMode;
 
 /// The line above the message and the Save / Cancel buttons.
 const FOOTER_TOP: f32 = WIN_H as f32 - 92.0;
@@ -73,16 +74,16 @@ fn the_two_theme_buttons_are_separate_stops() {
     let theme: Vec<&str> = v
         .widgets()
         .iter()
-        .filter(|w| w.action == Action::ToggleTheme)
+        .filter(|w| matches!(w.action, Action::SelectTheme(_)))
         .map(|w| w.label.as_str())
         .collect();
     assert_eq!(theme, ["Dark", "Light"]);
-    v.focus_action(Action::ToggleTheme);
+    v.focus_action(Action::SelectTheme(ThemeMode::Dark));
     assert_eq!(v.focused().map(|w| w.label.as_str()), Some("Dark"));
     tab(&mut v);
     assert_eq!(v.focused().map(|w| w.label.as_str()), Some("Light"));
     tab(&mut v);
-    assert_ne!(focused_action(&v), Some(Action::ToggleTheme));
+    assert!(!matches!(focused_action(&v), Some(Action::SelectTheme(_))));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-/* RFS Cyclorama Dawn Drop-In Component Kit v3.0.0 (load after rfs.css).
+/* RFS Cyclorama Dawn Drop-In Component Kit v3.1.0 (load after rfs.css).
    Provides reusable buttons, D · Terminal Token badges, underlines, highlights,
    keycaps, callouts, inputs, syntax roles, stroke icons + opt-in icon motion,
    animated hardware controls (checkboxes, switches, jumping radios, faders),
@@ -80,7 +80,8 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image: linear-gradient(125deg var(--rfs-in-oklab), #18496b 0%, #1f547a 32%, #cc5016 68%, #f06e2b 100%);
+  /* The text spans the full wash. Keep even the bright end safe for white. */
+  background-image: linear-gradient(125deg var(--rfs-in-oklab), #18496b 0%, #1f547a 32%, #943207 68%, #ad3d0a 100%);
   transform: translateX(-18%) scaleX(1.36);
   transform-origin: left;
 }
@@ -259,6 +260,18 @@
 }
 
 .rfs-btn:not(:disabled):active { transform: translateY(0); }
+
+@media (forced-colors: none) {
+  /* Keep ordinary link hover and visited styles off solid download buttons. */
+  a.rfs-btn.rfs-btn-beacon:any-link { color: var(--rfs-on-primary); }
+  a.rfs-btn.rfs-btn-steel:any-link { color: var(--rfs-on-steel); }
+  a.rfs-btn.rfs-btn-fault:any-link { color: var(--rfs-on-fault); }
+  a.rfs-btn.rfs-btn-horizon:any-link { color: #fff; }
+  .rfs-btn-beacon:not(:disabled):active {
+    background: var(--rfs-primary-press);
+    border-color: var(--rfs-primary-press);
+  }
+}
 
 /* ---- D · Terminal Token Badges ---- */
 .rfs-badge {

@@ -1,21 +1,26 @@
 name: Bug report
-description: Something does not work the way the README says it does
+description: Report a problem with capture, markup, export or installation
 labels: ["bug"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Reproduce the problem with a sample image. Remove personal details from screenshots and logs.
+        For security reports, [request a private contact](https://github.com/Real-Fruit-Snacks/screen-mark/security/policy).
   - type: input
     id: version
     attributes:
-      label: Version
-      description: Output of `screen-mark --version`, or the release tag
-      placeholder: v2.4.4
+      label: Screen Mark version
+      description: Run `screen-mark --version` or enter the release tag.
+      placeholder: v2.5.0
     validations:
       required: true
 
   - type: input
     id: os
     attributes:
-      label: OS
+      label: Operating system
       description: Exact version. On Linux, add the display server.
       placeholder: Windows 11 24H2 · Ubuntu 24.04 X11
     validations:
@@ -26,7 +31,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Start screen-mark
+        1. Start Screen Mark
         2. Press Ctrl+Shift+S
         3. ...
     validations:
@@ -35,14 +40,14 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: Expected
+      label: What did you expect?
     validations:
       required: true
 
   - type: textarea
     id: actual
     attributes:
-      label: Actual
+      label: What happened?
       description: Include the exact error text if there is one.
     validations:
       required: true
@@ -50,8 +55,8 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Logs
-      description: Terminal output, or `config.toml` if it is config-related. Remove your Imgur client ID.
+      label: Relevant log lines
+      description: Include only the lines that show the problem. Omit account details, file paths, client IDs and configuration files.
       render: shell
     validations:
       required: false

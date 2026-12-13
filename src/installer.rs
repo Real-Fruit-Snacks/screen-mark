@@ -29,7 +29,7 @@ fn message_box(_title: &str, _msg: &str, _error: bool) {}
 /// Show an error message box (public so main.rs can use it for install/uninstall errors).
 pub fn show_error(msg: &str) {
     eprintln!("{msg}");
-    message_box("screen-mark - Error", msg, true);
+    message_box("Screen Mark - Error", msg, true);
 }
 
 /// Return the install directory: %LocalAppData%\screen-mark
@@ -93,11 +93,11 @@ pub fn confirm_install() -> bool {
     use windows::core::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
-    let msg = "Install screen-mark?\n\n\
+    let msg = "Install Screen Mark?\n\n\
                This copies the app to %LocalAppData%\\screen-mark, adds a Start Menu \
                shortcut, adds it to your PATH, and starts it on login.\n\n\
                Choose No to run it from the current location instead.";
-    let wide_title: Vec<u16> = "screen-mark Setup"
+    let wide_title: Vec<u16> = "Screen Mark Setup"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -158,7 +158,7 @@ pub fn install() -> Result<(), String> {
         if let Ok(canonical_src) = std::fs::canonicalize(&source) {
             if let Ok(canonical_dst) = std::fs::canonicalize(&dest_exe) {
                 if canonical_src == canonical_dst {
-                    println!("screen-mark is already installed at {}", dest_exe.display());
+                    println!("Screen Mark is already installed at {}", dest_exe.display());
                     return Ok(());
                 }
             }
@@ -194,19 +194,23 @@ pub fn install() -> Result<(), String> {
         add_to_path(&dest_dir)?;
 
         // 4. Register autostart (use the *installed* path, not current_exe)
-        crate::autostart::set_enabled_for(true, Some(&dest_exe))
-            .unwrap_or_else(|e| eprintln!("Warning: could not set autostart: {e}"));
+        let startup = match crate::autostart::set_enabled_for(true, Some(&dest_exe)) {
+            Ok(()) => "Screen Mark will start when you sign in.",
+            Err(e) => {
+                eprintln!("[!] Could not set autostart: {e}");
+                "Automatic start could not be enabled. Try again in Settings."
+            }
+        };
 
         let msg = format!(
-            "screen-mark installed successfully!\n\n\
-             Location:   {}\n\
-             Start Menu: shortcut created\n\
-             PATH:       added (restart terminal to use 'screen-mark' command)\n\
-             Autostart:  enabled",
+            "Screen Mark is installed.\n\n\
+             Installed in {}\n\n\
+             Open Screen Mark from the Start menu or run 'screen-mark' in a new terminal.\n\n\
+             {startup}",
             dest_exe.display()
         );
         println!("{msg}");
-        message_box("screen-mark", &msg, false);
+        message_box("Screen Mark", &msg, false);
 
         // 5. Launch the installed copy
         let _ = std::process::Command::new(&dest_exe).spawn();
@@ -253,9 +257,9 @@ pub fn uninstall() -> Result<(), String> {
         // Try to remove the install dir if empty
         let _ = std::fs::remove_dir(&dest_dir);
 
-        let msg = "screen-mark has been uninstalled.";
+        let msg = "Screen Mark has been uninstalled.";
         println!("{msg}");
-        message_box("screen-mark", msg, false);
+        message_box("Screen Mark", msg, false);
         Ok(())
     }
 }

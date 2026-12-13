@@ -45,7 +45,7 @@ resvg = "0.44"
 ring = "0.17"
 flate2 = "1"
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
 
 # Optimize dependencies even in dev builds — critical for GUI responsiveness.

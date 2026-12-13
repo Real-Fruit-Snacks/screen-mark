@@ -9,6 +9,7 @@ use screen_mark::config::{Config, NotificationMode};
 use screen_mark::hotkey::Status;
 use screen_mark::keys::{Binding, Key, KeyId, KeyPress, Mods, Named};
 use screen_mark::settings_ui::{Action, MsgKind, Outcome, Picker, SettingsView, Tab};
+use screen_mark::theme::ThemeMode;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -305,7 +306,7 @@ fn a_problem_already_in_the_config_does_not_block_other_changes() {
     config.hotkey.screenshot = "Shift+S".into();
     let mut v = SettingsView::new(config, HashMap::new()).with_probe(free);
     click(&mut v, Action::SwitchTab(Tab::General));
-    click(&mut v, Action::ToggleTheme);
+    click(&mut v, Action::SelectTheme(ThemeMode::Light));
     assert_eq!(click(&mut v, Action::Save), Outcome::Close { saved: true });
     let written = Config::load();
     assert_eq!(written.general.theme, "light");
@@ -445,6 +446,41 @@ fn capture_tab_options() {
     click(&mut v, Action::Notifications(NotificationMode::Off));
     assert_eq!(v.config.notification_mode(), NotificationMode::Off);
     snapshot(&mut v, "capture-changed");
+}
+
+#[test]
+fn each_appearance_option_selects_the_named_theme_even_when_repeated() {
+    use screen_mark::access::Request;
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let current = screen_mark::theme::mode();
+    let mut v = view();
+    for mode in [ThemeMode::Dark, ThemeMode::Light, ThemeMode::Dark] {
+        let choice = Action::SelectTheme(mode);
+        click(&mut v, choice);
+        assert_eq!(v.config.theme_mode(), mode);
+        click(&mut v, choice);
+        assert_eq!(v.config.theme_mode(), mode, "second click must not toggle");
+        assert!(v.focus_action(choice));
+        press(&mut v, Mods::NONE, Key::Named(Named::Enter));
+        assert_eq!(v.config.theme_mode(), mode, "Enter must keep the selection");
+        v.render();
+        let index = v.widgets().iter().position(|w| w.action == choice).unwrap();
+        v.request(Request::Press(index));
+        v.render();
+        assert_eq!(
+            v.config.theme_mode(),
+            mode,
+            "accessibility press must select by name"
+        );
+        assert_eq!(screen_mark::theme::mode(), mode);
+        assert_eq!(v.focused().unwrap().action, choice);
+        for widget in v.widgets() {
+            if let Action::SelectTheme(candidate) = widget.action {
+                assert_eq!(widget.checked, Some(candidate == mode));
+            }
+        }
+    }
+    screen_mark::theme::set_mode(current);
 }
 
 #[test]

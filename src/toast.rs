@@ -404,7 +404,7 @@ impl Toast {
         let ph = (H * scale).round() as u32;
 
         let mut attrs = WindowAttributes::default()
-            .with_title("screen-mark notification")
+            .with_title("Screen Mark notification")
             .with_inner_size(winit::dpi::PhysicalSize::new(pw, ph))
             .with_position(winit::dpi::PhysicalPosition::new(x, y))
             .with_decorations(false)

@@ -111,7 +111,7 @@ pub fn open_file(path: &Path) -> Result<Editable, String> {
         .map_err(|e| format!("Couldn't read {}: {}", path.display(), short(&e)))?;
     if reader.format().is_none() {
         return Err(format!(
-            "{} isn't an image screen-mark can open ({})",
+            "{} isn't an image Screen Mark can open ({})",
             path.display(),
             crate::export::SAVE_FORMATS
         ));

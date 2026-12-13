@@ -227,7 +227,7 @@ fn read_markup(png: &Path) -> Result<Option<Editable>, String> {
     let file: MarkupFile = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if file.version != 1 {
         return Err(format!(
-            "markup version {} is newer than this screen-mark",
+            "markup version {} needs a newer version of Screen Mark",
             file.version
         ));
     }

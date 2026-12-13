@@ -526,7 +526,7 @@ impl HistoryView {
             })
             .collect();
         Snapshot {
-            title: "screen-mark History".to_string(),
+            title: "Screen Mark History".to_string(),
             controls,
             focus: self.focus.and_then(|f| order.iter().position(|o| *o == f)),
             status: self

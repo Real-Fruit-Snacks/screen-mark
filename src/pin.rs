@@ -117,7 +117,7 @@ impl PinnedWindow {
         let pin_y = screen_y - PIN_BORDER as i32;
 
         let attrs = WindowAttributes::default()
-            .with_title("screen-mark Pin")
+            .with_title("Screen Mark Pin")
             .with_inner_size(winit::dpi::PhysicalSize::new(total_w, total_h))
             .with_position(winit::dpi::PhysicalPosition::new(pin_x, pin_y))
             .with_window_level(WindowLevel::AlwaysOnTop)

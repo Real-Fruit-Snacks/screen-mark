@@ -87,7 +87,7 @@ pub fn from_zip(zip: &[u8], wanted: &str) -> Result<Vec<u8>, Error> {
                     .read_to_end(&mut out)
                     .map_err(|e| bad(&e.to_string()))?;
             }
-            _ => return Err(bad("it is packed in a way screen-mark doesn't read")),
+            _ => return Err(bad("Screen Mark cannot read this archive format")),
         }
         let mut sum = flate2::Crc::new();
         sum.update(&out);

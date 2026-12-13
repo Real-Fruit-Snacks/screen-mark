@@ -1,10 +1,10 @@
-# Contributing
+# Contributing to Screen Mark
 
-One maintainer, one tool. Small, specific changes land fastest.
+Keep each pull request focused on one change. Include a short example of how you tested it.
 
 ## Before you start
 
-Open an issue first for anything bigger than a bug fix, so we agree on the shape before you write it. Check [Known issues](docs/USAGE.md#known-issues) and the open issues; the thing you hit may already be there.
+Check [known issues](docs/USAGE.md#known-issues) and [open reports](https://github.com/Real-Fruit-Snacks/screen-mark/issues) first. For a new feature, open an issue before writing code so we can agree on the scope.
 
 ## Building
 
@@ -72,4 +72,4 @@ To change a key, add the new public key to `keys.rs` and ship that release signe
 
 ## Conduct
 
-[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies. Report problems through the security advisory link if you need privacy, or by email to the address on my profile.
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies. Use the [private contact instructions](SECURITY.md#reporting) for sensitive reports.

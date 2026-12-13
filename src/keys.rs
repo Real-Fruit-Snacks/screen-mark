@@ -761,7 +761,7 @@ pub fn caution(b: Binding, scope: Scope) -> Option<String> {
         Key::Char(_) => !b.mods.super_key() && b.mods.count() == 1,
         Key::Typed(_) => false,
     };
-    common.then(|| format!("Other apps won't see {b} while screen-mark runs."))
+    common.then(|| format!("Other apps won't see {b} while Screen Mark runs."))
 }
 
 /// Everything that can be bound, in Settings order.
