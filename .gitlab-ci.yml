@@ -1,15 +1,18 @@
 # GitLab Pages deployment for the screen-mark website.
-# Publishes the static docs/ site on every push to the default branch.
-# No build step and no internet needed — the site (HTML, CSS, JS, vendored
-# Big Shoulders Stencil, Albert Sans, and Azeret Mono fonts, and images) is served exactly as it
-# sits in the repo, so it works fully offline / air-gapped.
+# Mirror the same static files as the GitHub Pages workflow for offline hosting.
 
 pages:
   stage: deploy
   image: alpine:latest
   script:
-    - mkdir -p public
-    - cp -r docs/. public/
+    - |
+      mkdir -p public/assets/fonts
+      cp docs/index.html docs/manifest.webmanifest docs/icon.svg docs/apple-touch-icon.png public/
+      cp docs/favicon.ico docs/favicon-16.png docs/favicon-32.png docs/favicon-48.png public/
+      cp docs/icon-192.png docs/icon-512.png docs/icon-maskable-512.png public/
+      cp docs/rfs.css docs/rfs-components.css docs/rfs-motion.js docs/rfs-icons.svg docs/styles.css docs/script.js public/
+      cp docs/assets/afterglow-*-static.png docs/assets/rfs-fonts.css docs/assets/social-dark.png docs/assets/tools.svg public/assets/
+      cp docs/assets/fonts/*.woff2 docs/assets/fonts/OFL.txt public/assets/fonts/
   artifacts:
     paths:
       - public

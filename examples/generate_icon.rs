@@ -22,8 +22,6 @@ fn main() {
             "assets/icon.ico",
             "--extra-png",
             "assets/icon.png:256",
-            "--extra-png",
-            "docs/icon_256.png:256",
         ])
         .status()
         .expect("Run the icon generator with Python 3");

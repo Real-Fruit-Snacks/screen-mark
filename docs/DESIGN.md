@@ -22,14 +22,14 @@ Use a local checkout of `Real-Fruit-Snacks/rfs-brand` v3.0.0 next to this reposi
 cargo run --locked --example generate_icon
 python ../rfs-brand/tools/make-cover.py docs/assets/cover.toml
 python docs/art/make-panel.py
-cargo run --locked --example brand_review
+cargo run --locked --example render_theme
 ```
 
-The two cover art fragments use the brand landscape in a 528 × 448 coordinate system. Keep the crop handles and arrow when updating the illustration. The cover generator writes the dark and light README covers and social cards. The usage guide animation is separate.
+The README uses the two SVG covers. The website and GitHub preview use `social-dark.png`. Keep the other PNG exports local. The usage guide animation is separate.
 
 ## Before a release
 
-1. Inspect the `target/review-*.png` files from the actual desktop renderer. The example uses bundled images and a separate history folder. Review all four Settings tabs, History, notification layout and the toolbar in both themes. Verify window, tray and installer icons.
+1. Run the [contributor checks](../CONTRIBUTING.md#before-you-open-a-pr). Inspect the test snapshots in `target/` and the two `theme-*.png` overlays. Check Settings, History, notifications and the toolbar in both themes. Verify window, tray and installer icons.
 2. Try the website with keyboard and pointer input. Check tool shortcuts, crop, labels, undo, redo and download. Test narrow screens, dark and light themes and reduced motion.
 3. Check the package version, changelog, project links, page metadata and README together. Verify all three download filenames against the release workflow.
-4. Run the tests and brand checks in [AGENTS.md](../AGENTS.md). Verify the release archive checksums and signed update manifest before publication.
+4. From the repository root, run `python ../rfs-brand/skills/rfs-brand/scripts/verify-brand.py --repo .`. Verify the release archive checksums and signed update manifest before publication.
