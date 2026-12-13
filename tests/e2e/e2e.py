@@ -534,7 +534,9 @@ def test_system_notifications_go_to_dbus(app_factory):
         class N(dbus.service.Object):
             @dbus.service.method("org.freedesktop.Notifications", in_signature="susssasa{{sv}}i", out_signature="u")
             def Notify(self, app, rid, icon, summary, body, actions, hints, timeout):
-                open({received!r}, "a").write(f"{{app}}|{{summary}}|{{body}}|{{icon}}\\n")
+                # Keep one record per notification. The body may contain multiple lines.
+                with open({received!r}, "a") as stream:
+                    stream.write(f"{{app}}|{{summary}}|{{icon}}\\n")
                 return 1
             @dbus.service.method("org.freedesktop.Notifications", out_signature="as")
             def GetCapabilities(self):
