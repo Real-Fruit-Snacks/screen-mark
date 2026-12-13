@@ -1,4 +1,4 @@
-//! RFS Cyclorama Dawn v2.1.0 palette (LX 263 dark / LX 512 light, accent Beacon Orange) and the
+//! RFS Cyclorama Dawn v3.0.0 palette (LX 263 dark / LX 512 light, accent Beacon Orange) and the
 //! process-global active mode. Source of truth: Real-Fruit-Snacks/rfs-brand.
 //! Every rendered surface reads its colors through these accessors so a
 //! single `set_mode` call re-themes the whole app.
@@ -56,19 +56,19 @@ struct Palette {
 }
 
 // Cyclorama Dawn LX 263 Dark (default). bg_3/bg_4 are one-step derivations
-// of the rfs-brand v2.1.0 surface ramp; everything else is verbatim.
+// of the rfs-brand v3.0.0 surface ramp; everything else is verbatim.
 const DARK: Palette = Palette {
     bg_0: (0x05, 0x05, 0x07),
-    bg_1: (0x0d, 0x0e, 0x12),
-    bg_2: (0x16, 0x18, 0x20),
-    bg_3: (0x1e, 0x21, 0x2c),
-    bg_4: (0x28, 0x2c, 0x3a),
-    border: (0x24, 0x28, 0x34),
-    border_strong: (0x5d, 0x64, 0x76),
-    text_normal: (0xf2, 0xf4, 0xf8),
-    text_soft: (0xc8, 0xcc, 0xd8),
-    text_muted: (0x8f, 0x95, 0xa6),
-    text_faint: (0x5f, 0x65, 0x75),
+    bg_1: (0x0c, 0x0c, 0x10),
+    bg_2: (0x14, 0x14, 0x1a),
+    bg_3: (0x1e, 0x1e, 0x25),
+    bg_4: (0x29, 0x29, 0x32),
+    border: (0x27, 0x27, 0x2e),
+    border_strong: (0x62, 0x64, 0x6d),
+    text_normal: (0xf4, 0xf5, 0xf8),
+    text_soft: (0xd3, 0xd4, 0xdb),
+    text_muted: (0xb3, 0xb5, 0xc0),
+    text_faint: (0x90, 0x92, 0x9f),
     text_on_accent: (0x05, 0x05, 0x07),
     accent: (0xff, 0x92, 0x54),
     accent_alt: (0xff, 0xc2, 0x47),
@@ -85,15 +85,15 @@ const DARK: Palette = Palette {
 const LIGHT: Palette = Palette {
     bg_0: (0xf5, 0xf7, 0xf9),
     bg_1: (0xff, 0xff, 0xff),
-    bg_2: (0xe9, 0xee, 0xf3),
-    bg_3: (0xdf, 0xe6, 0xed),
-    bg_4: (0xd4, 0xdc, 0xe5),
-    border: (0xcb, 0xd3, 0xdd),
-    border_strong: (0x76, 0x80, 0x8f),
-    text_normal: (0x11, 0x14, 0x1b),
-    text_soft: (0x33, 0x39, 0x46),
-    text_muted: (0x53, 0x5b, 0x69),
-    text_faint: (0x8c, 0x94, 0xa2),
+    bg_2: (0xe3, 0xe8, 0xee),
+    bg_3: (0xdb, 0xe1, 0xe8),
+    bg_4: (0xcf, 0xd6, 0xdf),
+    border: (0xcf, 0xd5, 0xdc),
+    border_strong: (0x6e, 0x76, 0x82),
+    text_normal: (0x0d, 0x10, 0x16),
+    text_soft: (0x30, 0x35, 0x3e),
+    text_muted: (0x47, 0x4d, 0x59),
+    text_faint: (0x60, 0x68, 0x75),
     text_on_accent: (0xff, 0xff, 0xff),
     accent: (0xad, 0x3d, 0x0a),
     accent_alt: (0x88, 0x58, 0x00),
@@ -146,16 +146,44 @@ token!(violet);
 /// and `beacon_fill()` in Dark and Light modes).
 pub const CTA_INK: Rgb = (0xff, 0xff, 0xff);
 
+// Tiny-skia mixes stops in RGB. Sample the straight Oklab segment every
+// eighth of its length so the native horizon follows the web palette.
+fn horizon_samples() -> [Rgb; 7] {
+    match mode() {
+        ThemeMode::Dark => [
+            (66, 91, 117),
+            (94, 96, 112),
+            (119, 101, 106),
+            (143, 105, 99),
+            (168, 108, 90),
+            (192, 109, 79),
+            (216, 110, 65),
+        ],
+        ThemeMode::Light => [
+            (51, 72, 98),
+            (72, 74, 91),
+            (90, 75, 83),
+            (107, 74, 74),
+            (124, 73, 65),
+            (141, 71, 53),
+            (157, 67, 38),
+        ],
+    }
+}
+
 /// Draw the 2px Cyclorama Dawn horizon rule (Steel 0%..35% -> Beacon 100%).
 pub fn draw_horizon_rule(pixmap: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32) {
     let Some(rect) = tiny_skia::Rect::from_xywh(x, y, w, h) else {
         return;
     };
-    let stops = vec![
-        tiny_skia::GradientStop::new(0.0, skia(steel(), 1.0)),
-        tiny_skia::GradientStop::new(0.35, skia(steel(), 1.0)),
-        tiny_skia::GradientStop::new(1.0, skia(beacon(), 1.0)),
-    ];
+    let mut stops = Vec::with_capacity(10);
+    stops.push(tiny_skia::GradientStop::new(0., skia(steel(), 1.)));
+    stops.push(tiny_skia::GradientStop::new(0.35, skia(steel(), 1.)));
+    for (i, rgb) in horizon_samples().into_iter().enumerate() {
+        let offset = 0.35 + 0.65 * (i + 1) as f32 / 8.;
+        stops.push(tiny_skia::GradientStop::new(offset, skia(rgb, 1.)));
+    }
+    stops.push(tiny_skia::GradientStop::new(1., skia(beacon(), 1.)));
     let Some(shader) = tiny_skia::LinearGradient::new(
         tiny_skia::Point::from_xy(x, y),
         tiny_skia::Point::from_xy(x + w, y),
@@ -294,12 +322,12 @@ mod tests {
         set_mode(ThemeMode::Dark);
         assert_eq!(accent(), (0xff, 0x92, 0x54));
         assert_eq!(bg_0(), (0x05, 0x05, 0x07));
-        assert_eq!(text_normal(), (0xf2, 0xf4, 0xf8));
+        assert_eq!(text_normal(), (0xf4, 0xf5, 0xf8));
 
         set_mode(ThemeMode::Light);
         assert_eq!(accent(), (0xad, 0x3d, 0x0a));
         assert_eq!(bg_0(), (0xf5, 0xf7, 0xf9));
-        assert_eq!(text_normal(), (0x11, 0x14, 0x1b));
+        assert_eq!(text_normal(), (0x0d, 0x10, 0x16));
 
         set_mode(ThemeMode::Dark);
     }

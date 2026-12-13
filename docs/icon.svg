@@ -1,23 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="screen-mark">
   <defs>
-    <linearGradient id="cyc-h" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#133954"/>
-      <stop offset="44%" stop-color="#1F547A"/>
-      <stop offset="76%" stop-color="#CC5016"/>
-      <stop offset="100%" stop-color="#F06E2B"/>
+    <linearGradient id="app-ico-cyc-rise" x2="0%" y2="100%">
+      <stop offset="0" stop-color="#050507" />
+      <stop offset=".52" stop-color="#050507" />
+      <stop offset="1" stop-color="#245D85" stop-opacity=".24" />
     </linearGradient>
-    <linearGradient id="cyc-f" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.07"/>
-      <stop offset="76%" stop-color="#FFFFFF" stop-opacity="0.54"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.96"/>
-    </linearGradient>
-    <mask id="cyc-m" maskContentUnits="objectBoundingBox">
-      <rect width="1" height="1" fill="url(#cyc-f)"/>
-    </mask>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#050507"/>
-  <rect width="64" height="64" rx="14" fill="url(#cyc-h)" opacity="0.78" mask="url(#cyc-m)"/>
-  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.25"/>
-  <g fill="none" stroke-linecap="square" stroke-linejoin="miter"><path stroke="#F4F5F8" stroke-width="3.8" d="M11.5 22V11.5H22 M42 11.5H52.5V22 M52.5 42V52.5H42 M22 52.5H11.5V42"/><line x1="21" y1="43" x2="38.5" y2="25.5" stroke="#F06E2B" stroke-width="4.8"/><polygon points="45,19 30.5,22 42,33.5" fill="#F06E2B"/></g>
+  <rect width="64" height="64" rx="14" fill="#050507" />
+  <rect width="64" height="64" rx="14" fill="url(#app-ico-cyc-rise)" opacity=".72" />
+  <rect x=".625" y=".625" width="62.75" height="62.75" rx="13.375" fill="none" stroke="#374653" stroke-width="1.25" />
+  <g id="app-sym-screen-mark">
+    <path fill="#F5F7F9" d="M10 10h17v6H16v11h-6Zm44 44H37v-6h11V37h6Z" />
+    <path fill="#74B8E8" d="M10 37h6v11h11v6H10Z" />
+    <path fill="#245D85" d="m10 54 6-6h11v6Z" />
+    <path fill="#F06E2B" d="M32 10h22v22h-7V22L26 43l-5-5 21-21H32Z" />
+    <path fill="#F5F7F9" d="m21 38 9-9 5 5-9 9Z" />
+  </g>
 </svg>

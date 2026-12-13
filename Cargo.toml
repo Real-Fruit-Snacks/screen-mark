@@ -1,8 +1,8 @@
 [package]
 name = "screen-mark"
-version = "2.4.4"
+version = "2.5.0"
 authors = ["Real-Fruit-Snacks"]
-description = "Screenshot capture and annotation in pure Rust"
+description = "Screenshot capture and annotation for Windows and Linux"
 license = "MIT"
 repository = "https://github.com/Real-Fruit-Snacks/screen-mark"
 homepage = "https://real-fruit-snacks.github.io/screen-mark/"

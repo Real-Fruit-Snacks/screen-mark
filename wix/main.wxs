@@ -16,7 +16,7 @@
 
         <Package Id='*'
             Keywords='Installer'
-            Description='screen-mark - Screenshot capture and annotation tool'
+            Description='screen-mark - Screenshot capture and annotation for Windows and Linux'
             Manufacturer='Real-Fruit-Snacks'
             InstallerVersion='450'
             Languages='1033'
@@ -93,7 +93,7 @@
             <Component Id='StartMenuShortcut' Guid='C2D3E4F5-A6B7-8901-CDEF-234567890123'>
                 <Shortcut Id='ApplicationStartMenuShortcut'
                     Name='screen-mark'
-                    Description='Screenshot capture and annotation tool'
+                    Description='Screenshot capture and annotation for Windows and Linux'
                     Target='[APPLICATIONFOLDER]screen-mark.exe'
                     WorkingDirectory='APPLICATIONFOLDER'
                     Icon='ProductICO' />

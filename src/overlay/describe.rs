@@ -26,8 +26,7 @@ impl OverlayState {
                 .enumerate()
                 .filter_map(|(slot, &i)| {
                     let def = BUTTONS.get(i)?;
-                    let plain = def
-                        .tooltip
+                    let plain = self.tooltips[i]
                         .split(" (right-click")
                         .next()
                         .unwrap_or(def.tooltip);
@@ -46,7 +45,7 @@ impl OverlayState {
                         ),
                         ButtonAction::Style => (
                             Role::Button,
-                            "Shape style (D): outline, dashed or filled".to_string(),
+                            format!("{plain}: outline, dashed or filled"),
                             None,
                             Some(self.shape_style.label().to_string()),
                         ),
@@ -87,9 +86,13 @@ impl OverlayState {
             "Selecting.".to_string()
         } else {
             match self.selection {
-                None => "Drag to select a region, or press Ctrl+A for the whole screen. \
-                         The arrow keys move the pointer a pixel at a time. Escape cancels."
-                    .to_string(),
+                None => {
+                    let all = self
+                        .select_all_key
+                        .map(|key| format!(", or press {key} for the whole screen"))
+                        .unwrap_or_default();
+                    format!("Drag to select a region{all}. The arrow keys move the pointer a pixel at a time. Escape cancels.")
+                }
                 Some(sel) => {
                     let tool = TOOL_ORDER
                         .iter()
@@ -118,9 +121,11 @@ impl OverlayState {
                     ) {
                         line.push_str(&format!(", {}", self.shape_style.label().to_lowercase()));
                     }
-                    line.push_str(&format!(
-                        ", {marks}. Enter copies, Ctrl+S saves, Escape cancels."
-                    ));
+                    let save = self
+                        .save_key
+                        .map(|key| format!(", {key} saves"))
+                        .unwrap_or_default();
+                    line.push_str(&format!(", {marks}. Enter copies{save}, Escape cancels."));
                     line
                 }
             }

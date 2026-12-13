@@ -76,8 +76,9 @@ mod win {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            if !path.exists() {
-                let _ = std::fs::write(path, include_bytes!("../assets/icon.png"));
+            let current = include_bytes!("../assets/icon.png").as_slice();
+            if std::fs::read(path).ok().as_deref() != Some(current) {
+                let _ = std::fs::write(path, current);
             }
         }
         let sub = HSTRING::from(key_path());

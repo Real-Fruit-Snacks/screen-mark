@@ -113,8 +113,8 @@ jobs:
         run: cargo audit
 
   art:
-    # The README panel is generated; fail if docs/assets/panel-*.svg no longer match docs/art/make-panel.py.
-    name: README panel
+    # The Usage guide panel is generated; fail if docs/assets/panel-*.svg no longer match docs/art/make-panel.py.
+    name: Usage guide panel
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

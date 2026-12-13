@@ -1,415 +1,184 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050507">
-<title>screen-mark — Screenshot capture and annotation in pure Rust</title>
-<meta name="description" content="Screenshot capture and annotation in pure Rust. A native screenshot tool for Windows and Linux with 15 annotation tools, OCR, and pin-on-top.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050507">
+  <title>screen-mark — Screenshot capture and annotation for Windows and Linux</title>
+  <meta name="description" content="Capture a window or region, add arrows and numbered steps, and copy or save the result. Try all 15 tools on a sample image.">
   <link rel="canonical" href="https://real-fruit-snacks.github.io/screen-mark/">
-<meta name="keywords" content="screen-mark, screenshot, annotation, Rust, capture, OCR, tiny-skia, winit">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://real-fruit-snacks.github.io/screen-mark/">
-<meta property="og:title" content="screen-mark — Screenshot capture and annotation in pure Rust">
-<meta property="og:description" content="Ctrl+PrintScreen saves and copies. Ctrl+Shift+S opens the overlay: drag a region, draw on it, press Enter. Windows and Linux (X11).">
-<meta property="og:image" content="https://real-fruit-snacks.github.io/screen-mark/assets/social-dark.png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="screen-mark Cyclorama Dawn cover showing screenshot capture and annotation in pure Rust.">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.ico" sizes="32x32">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="assets/fonts/big-shoulders-stencil-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/albert-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/azeret-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-<script>
-(function(){
-  var d=document.documentElement;
-  d.classList.add('js');
-  setTimeout(function(){if(!window.smReady)d.classList.remove('js')},4000);
-  try{
-    var t=localStorage.getItem('rfs-theme')||localStorage.getItem('color-scheme');
-    if(t==='light'||t==='dayshift'){
-      d.setAttribute('data-theme','light');
-      var cs=document.querySelector('meta[name="color-scheme"]');
-      var tc=document.querySelector('meta[name="theme-color"]');
-      if(cs)cs.content='light';
-      if(tc)tc.content='#F5F7F9';
-    }
-  }catch(_){}
-})();
-</script>
-<link rel="stylesheet" href="rfs.css">
-<link rel="stylesheet" href="rfs-components.css">
-<link rel="stylesheet" href="styles.css">
-<script src="script.js" defer></script>
-<!-- rfs:jsonld -->
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "screen-mark",
-  "description": "Screenshot capture and annotation in pure Rust",
-  "url": "https://real-fruit-snacks.github.io/screen-mark/",
-  "sameAs": "https://github.com/Real-Fruit-Snacks/screen-mark",
-  "applicationCategory": "MultimediaApplication",
-  "operatingSystem": "Windows, Linux",
-  "license": "https://opensource.org/licenses/MIT",
-  "isAccessibleForFree": true,
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD"
-  },
-  "author": {
-    "@type": "Person",
-    "name": "Real-Fruit-Snacks",
-    "url": "https://github.com/Real-Fruit-Snacks"
-  }
-}
-</script>
-<!-- /rfs:jsonld -->
+  <meta property="og:url" content="https://real-fruit-snacks.github.io/screen-mark/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Screen Mark">
+  <meta property="og:description" content="Screenshot capture and annotation for Windows and Linux">
+  <meta property="og:image" content="https://real-fruit-snacks.github.io/screen-mark/assets/social-dark.png">
+  <meta property="og:image:alt" content="Screen Mark capture frame and arrow over an alpine sunrise">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    try {
+      if ((localStorage.getItem('rfs-theme') || localStorage.getItem('color-scheme')) === 'light') {
+        document.documentElement.dataset.theme = 'light';
+        document.querySelector('[name=color-scheme]').content = 'light';
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="assets/rfs-fonts.css">
+  <link rel="stylesheet" href="rfs.css">
+  <link rel="stylesheet" href="rfs-components.css">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Screen Mark",
+     "url":"https://real-fruit-snacks.github.io/screen-mark/","softwareVersion":"2.5.0","operatingSystem":"Windows 10, Windows 11, Linux",
+     "applicationCategory":"MultimediaApplication","license":"https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/LICENSE",
+     "description":"Screenshot capture and annotation for Windows and Linux",
+     "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+  </script>
+  <script defer src="rfs-motion.js"></script>
+  <script defer src="script.js"></script>
 </head>
 <body class="rfs-shell">
-
-<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
-  <!-- Lucide icons (ISC licence), the same paths the app's toolbar renders (src/icons.rs) -->
-  <defs>
-    <symbol id="i-select" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8V8a2 2 0 1 1 4 0"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
-    <symbol id="i-rectangle" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
-    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
-    <symbol id="i-rounded" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/></symbol>
-    <symbol id="i-line" viewBox="0 0 24 24"><path d="M4 20 L20 4"/></symbol>
-    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
-    <symbol id="i-highlight" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
-    <symbol id="i-spotlight" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V3h4"/><path d="M17 3h4v4"/><path d="M21 17v4h-4"/><path d="M7 21H3v-4"/></symbol>
-    <symbol id="i-text" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></symbol>
-    <symbol id="i-pixelate" viewBox="0 0 24 24"><rect width="7" height="7" x="2" y="2" rx="1"/><rect width="7" height="7" x="15" y="2" rx="1"/><rect width="7" height="7" x="2" y="15" rx="1"/><rect width="7" height="7" x="15" y="15" rx="1"/></symbol>
-    <symbol id="i-step" viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></symbol>
-    <symbol id="i-eyedropper" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></symbol>
-    <symbol id="i-measure" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
-    <symbol id="i-redact" viewBox="0 0 24 24"><path d="M3 5h13"/><rect x="3" y="9" width="18" height="6" rx="1" fill="currentColor"/><path d="M3 19h9"/></symbol>
-    <symbol id="i-ocr" viewBox="0 0 24 24"><path d="M4 7V4h3"/><path d="M17 4h3v3"/><path d="M4 17v3h3"/><path d="M17 20h3v-3"/><path d="M7 8h10"/><path d="M7 12h10"/><path d="M7 16h10"/></symbol>
-    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></symbol>
-    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
-    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
-    <symbol id="i-save" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
-  </defs>
-</svg>
-
-<a class="rfs-skip" href="#top">Skip to content</a>
-
-<header class="rfs-shell-header bar">
-  <div class="wrap bar__in">
-    <a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt=""><span>SCREEN-MARK</span></a>
-    <nav class="bar__nav" aria-label="On this page">
-      <a class="nav-link" href="#features">Tools</a>
-      <a class="nav-link" href="#install">Install</a>
-      <a class="nav-link" href="#known-issues"><span class="nav-long">Known issues</span><span class="nav-short">Issues</span></a>
-      <a class="nav-link" href="https://github.com/Real-Fruit-Snacks/screen-mark">GitHub</a>
-      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to Light mode" aria-pressed="false">
-        <span class="theme-swatch" aria-hidden="true"></span>
-        <span class="theme-label">LX 263 DARK</span>
-      </button>
+  <a class="skip" href="#top">Skip to content</a>
+  <header class="rfs-shell-header">
+    <nav class="wrap" aria-label="Primary">
+      <a class="brand" href="#top"><img src="icon.svg" width="38" height="38" alt="">Screen Mark</a>
+      <div class="navlinks">
+        <a href="#how">Shortcuts</a>
+        <a href="#tools">Tools</a>
+        <a href="#install">Downloads</a>
+        <a class="repo" href="https://github.com/Real-Fruit-Snacks/screen-mark">GitHub <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a>
+      </div>
+      <button id="theme" aria-label="Use light theme"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-sun"/></svg><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-moon"/></svg></button>
     </nav>
-  </div>
-</header>
-
-<div class="rfs-scroll-region" id="page-scroll">
-<main>
-  <section class="stage" id="top" aria-labelledby="title" data-stage>
-    <div class="wrap stage__in">
-      <h1 class="wordmark" id="title" data-window>SCREEN-MARK</h1>
-
-      <div class="capture" data-capture data-window>
-        <p class="lede">Free, open-source screenshot capture and annotation for Windows and Linux&nbsp;(X11), in pure&nbsp;Rust.</p>
-        <p class="how"><kbd>Ctrl+PrtSc</kbd> saves and copies the monitor under your mouse. <kbd>Ctrl+Shift+S</kbd> opens an overlay like the one on this page: drag a region, draw on it, press <kbd>Enter</kbd> to copy.</p>
-        <p class="meta phone-note">screen-mark runs on a computer, not a phone. The button downloads the Windows installer; open this page on your PC to run it.</p>
-        <div class="get">
-          <a class="btn" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.4.4/screen-mark-v2.4.4-windows-x64.msi">Download for Windows</a>
-          <svg class="note-arrow" viewBox="0 0 132 64" aria-hidden="true" focusable="false">
-            <path class="note-arrow__shaft" d="M124 8 L15.6 52.1"/>
-            <path class="note-arrow__head" d="M6 56 L13.4 46.5 L17.9 57.6 Z"/>
-          </svg>
-          <span class="marker marker--static" aria-hidden="true">1</span>
+  </header>
+  <main class="rfs-scroll-region">
+    <section id="top" tabindex="-1" class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <div class="intro">
+          <p class="kicker">Real-Fruit-Snacks</p>
+          <h1 id="title">Screen Mark</h1>
+          <p class="lead">Capture a window or region. Add an arrow, number the steps, or cover private details. Copy the result or save a PNG.</p>
+          <div class="actions">
+            <a class="rfs-btn rfs-btn-beacon" id="primary" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.msi"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-download"/></svg><span>Download for Windows</span></a>
+            <a class="rfs-btn" href="#tools">Try the tools <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-right"/></svg></a>
+          </div>
+          <p class="meta">v2.5.0 <span>·</span> Free and open source <span>·</span> <a href="#install">All downloads</a></p>
         </div>
-        <p class="meta"><span>v2.4.4 &middot; 64-bit Windows 10 and 11 (tested on 11) &middot; .msi installer, or the <a href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.4.4/screen-mark-v2.4.4-windows-x64.zip">portable .zip</a> &middot; MIT licence</span>
-          <span>Windows may warn about an unknown publisher: choose More info, then Run anyway.</span>
-          <span class="meta__alt">On Linux: <a href="#linux">the .tar.gz (X11 only, experimental)</a> &middot; <a href="#source">build from source</a></span></p>
-      </div>
-
-      <div class="toolbar" role="toolbar" aria-label="Demo of the app’s capture toolbar" data-toolbar inert>
-        <button type="button" data-tool="select" aria-label="Select (V)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-select"/></svg></button>
-        <button type="button" data-tool="arrow" aria-label="Arrow (A)" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button>
-        <button type="button" data-tool="rect" aria-label="Rectangle (R)"><svg aria-hidden="true" focusable="false"><use href="#i-rectangle"/></svg></button>
-        <button type="button" data-tool="circle" aria-label="Circle (C)" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-circle"/></svg></button>
-        <button type="button" data-tool="rounded" aria-label="Rounded rectangle (O)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-rounded"/></svg></button>
-        <button type="button" data-tool="line" aria-label="Line (L)" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-line"/></svg></button>
-        <button type="button" data-tool="pencil" aria-label="Pencil (P)" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-pencil"/></svg></button>
-        <button type="button" data-tool="highlight" aria-label="Highlight (H)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-highlight"/></svg></button>
-        <button type="button" data-tool="spotlight" aria-label="Spotlight (F)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-spotlight"/></svg></button>
-        <button type="button" data-tool="text" aria-label="Text (T)" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-text"/></svg></button>
-        <button type="button" data-tool="pixelate" aria-label="Pixelate (B)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-pixelate"/></svg></button>
-        <button type="button" data-tool="step" aria-label="Step marker (N)" class="sep-md"><svg aria-hidden="true" focusable="false"><use href="#i-step"/></svg></button>
-        <button type="button" data-tool="eyedropper" aria-label="Eyedropper (I)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-eyedropper"/></svg></button>
-        <button type="button" data-tool="measure" aria-label="Measurement (M)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-measure"/></svg></button>
-        <button type="button" data-tool="redact" aria-label="Redact (X)" class="x-md sep"><svg aria-hidden="true" focusable="false"><use href="#i-redact"/></svg></button>
-        <button type="button" data-color="#ff5c6c" aria-label="Red" aria-pressed="false" class="swatch" style="--c:#ff5c6c"></button>
-        <button type="button" data-color="#74b8e8" aria-label="Blue" aria-pressed="false" class="swatch x-xs" style="--c:#74b8e8"></button>
-        <button type="button" data-color="#3ddc97" aria-label="Green" aria-pressed="false" class="swatch x-xs" style="--c:#3ddc97"></button>
-        <button type="button" data-color="amber" aria-label="Yellow" class="swatch" style="--c:var(--draw)" aria-pressed="true"></button>
-        <button type="button" data-color="#b78cff" aria-label="Mauve" aria-pressed="false" class="swatch sep" style="--c:#b78cff"></button>
-        <button type="button" data-act="ocr" aria-label="OCR (extract text)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-ocr"/></svg></button>
-        <button type="button" data-act="upload" aria-label="Upload (Imgur)" class="x-md"><svg aria-hidden="true" focusable="false"><use href="#i-upload"/></svg></button>
-        <button type="button" data-act="pin" aria-label="Pin" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-pin"/></svg></button>
-        <button type="button" data-act="copy" aria-label="Copy (Ctrl+C)"><svg aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button>
-        <button type="button" data-act="save" aria-label="Save (Ctrl+S)" class="x-sm"><svg aria-hidden="true" focusable="false"><use href="#i-save"/></svg></button>
-      </div>
-    </div>
-
-    <div class="sel" aria-hidden="true"></div>
-    <div class="cross" aria-hidden="true"></div>
-    <svg class="ink" aria-hidden="true" focusable="false"></svg>
-    <div class="pill" aria-hidden="true"></div>
-    <div class="toast" aria-hidden="true"><p class="toast__title"></p><p class="toast__detail"></p></div>
-    <p class="visually-hidden" role="status" data-live></p>
-  </section>
-
-  <section class="hotkeys" id="how" aria-labelledby="how-h">
-    <div class="wrap">
-      <h2 id="how-h">THREE HOTKEYS</h2>
-
-      <div class="hk">
-        <p class="caps"><kbd>Ctrl</kbd><kbd>PrtSc</kbd></p>
-        <div class="hk__body">
-          <h3>Save and copy, in one press</h3>
-          <p>Saves a PNG of the monitor under the mouse to <code>Pictures\screen-mark</code> and puts the same image on the clipboard. Presses made while one is still saving are queued, and file names never overwrite each other. Settings › Capture can switch it to all monitors.</p>
-          <figure class="popup">
-            <div class="popup__card">
-              <span class="popup__thumb" aria-hidden="true">
-                <svg viewBox="0 0 96 60"><rect class="t-bg" width="96" height="60"/><rect class="t-dim" width="96" height="60"/><rect class="t-word" x="8" y="9" width="62" height="9"/><rect class="t-sel" x="8" y="25" width="38" height="24"/><rect class="t-btn" x="12" y="40" width="18" height="5"/><path class="t-arrow" d="M44 30 L33 40"/></svg>
-              </span>
-              <span class="popup__text">
-                <span class="popup__title">Saved and copied</span>
-                <span class="popup__detail"><span class="popup__file"><span class="nowrap">screen-mark</span>_<wbr><span class="nowrap">2026-10-29</span>_<wbr>211403.png</span>Click to show in folder</span>
-              </span>
-            </div>
-            <figcaption>The popup that follows, in the corner of the same monitor. Click it to open the folder with the file selected. Settings › Capture can switch it to system notifications or turn it off; errors always show.</figcaption>
-          </figure>
-        </div>
-      </div>
-
-      <div class="hk">
-        <p class="caps"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></p>
-        <div class="hk__body">
-          <h3>Open the overlay</h3>
-          <p>Drag for a region, click for a window, <kbd>Esc</kbd> cancels. <kbd>Enter</kbd> or <kbd>Ctrl+C</kbd> copies the selection with everything drawn on it; <kbd>Ctrl+S</kbd> saves it as PNG, JPEG or WebP.</p>
-          <p>screen-mark lives in the tray, with optional autostart. The tray menu has the same captures, a delayed one with a 3, 5 or 10 second countdown, and two that open an image you already have, a file or the clipboard’s, in the same editor.</p>
-        </div>
-      </div>
-
-      <div class="hk">
-        <p class="caps"><kbd>Shift</kbd><kbd>PrtSc</kbd></p>
-        <div class="hk__body">
-          <h3>The last region, again</h3>
-          <p>Captures the same area as your last region, with no overlay, then saves and copies it like <kbd>Ctrl+PrtSc</kbd>. A window or a chart you capture every day becomes one key.</p>
-          <p>screen-mark remembers the area across restarts. If it is on no screen any more, because a monitor was unplugged, a popup says so.</p>
-        </div>
-      </div>
-
-      <div class="aside"><p>All three are rebindable in Settings › Keys. If another app already holds one (Greenshot, ShareX and some keyboard utilities register <kbd>Ctrl+PrtSc</kbd> or <kbd>Shift+PrtSc</kbd>), a popup names the key; click it to pick another.</p></div>
-    </div>
-  </section>
-
-  <section class="tools" id="features" aria-labelledby="tools-h">
-    <div class="wrap">
-      <div class="tools__head">
-        <h2 id="tools-h">FIFTEEN TOOLS, ONE KEY EACH</h2>
-        <p>In the overlay every tool has a single key.<span class="js-only"> Click or tap a key below: it lights up and becomes the tool in the overlay at the top of this page. Once you’ve clicked one, the letters on your keyboard work too.</span></p>
-      </div>
-
-      <div class="kb" role="toolbar" aria-label="Tool keys" data-kb inert>
-        <div class="kb__row">
-          <span class="key" data-l="Q" aria-hidden="true"></span><span class="key" data-l="W" aria-hidden="true"></span><span class="key" data-l="E" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="r" aria-label="Rectangle (R)" aria-pressed="false"><kbd>R</kbd><svg aria-hidden="true" focusable="false"><use href="#i-rectangle"/></svg><span class="key__name">Rectangle</span></button>
-          <button type="button" class="key is-tool" data-key="t" aria-label="Text (T)" aria-pressed="false"><kbd>T</kbd><svg aria-hidden="true" focusable="false"><use href="#i-text"/></svg><span class="key__name">Text</span></button>
-          <span class="key" data-l="Y" aria-hidden="true"></span><span class="key" data-l="U" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="i" aria-label="Eyedropper (I)" aria-pressed="false"><kbd>I</kbd><svg aria-hidden="true" focusable="false"><use href="#i-eyedropper"/></svg><span class="key__name">Eyedropper</span></button>
-          <button type="button" class="key is-tool" data-key="o" aria-label="Rounded rectangle (O)" aria-pressed="false"><kbd>O</kbd><svg aria-hidden="true" focusable="false"><use href="#i-rounded"/></svg><span class="key__name">Rounded rect</span></button>
-          <button type="button" class="key is-tool" data-key="p" aria-label="Pencil (P)" aria-pressed="false"><kbd>P</kbd><svg aria-hidden="true" focusable="false"><use href="#i-pencil"/></svg><span class="key__name">Pencil</span></button>
-        </div>
-        <div class="kb__row">
-          <button type="button" class="key is-tool" data-key="a" aria-label="Arrow (A)" aria-pressed="false"><kbd>A</kbd><svg aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg><span class="key__name">Arrow</span></button>
-          <span class="key" data-l="S" aria-hidden="true"></span><span class="key" data-l="D" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="f" aria-label="Spotlight (F)" aria-pressed="false"><kbd>F</kbd><svg aria-hidden="true" focusable="false"><use href="#i-spotlight"/></svg><span class="key__name">Spotlight</span></button>
-          <span class="key" data-l="G" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="h" aria-label="Highlight (H)" aria-pressed="false"><kbd>H</kbd><svg aria-hidden="true" focusable="false"><use href="#i-highlight"/></svg><span class="key__name">Highlight</span></button>
-          <span class="key" data-l="J" aria-hidden="true"></span><span class="key" data-l="K" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="l" aria-label="Line (L)" aria-pressed="false"><kbd>L</kbd><svg aria-hidden="true" focusable="false"><use href="#i-line"/></svg><span class="key__name">Line</span></button>
-        </div>
-        <div class="kb__row">
-          <span class="key" data-l="Z" aria-hidden="true"></span>
-          <button type="button" class="key is-tool" data-key="x" aria-label="Redact (X)" aria-pressed="false"><kbd>X</kbd><svg aria-hidden="true" focusable="false"><use href="#i-redact"/></svg><span class="key__name">Redact</span></button>
-          <button type="button" class="key is-tool" data-key="c" aria-label="Circle (C)" aria-pressed="false"><kbd>C</kbd><svg aria-hidden="true" focusable="false"><use href="#i-circle"/></svg><span class="key__name">Circle</span></button>
-          <button type="button" class="key is-tool" data-key="v" aria-label="Select, move (V)" aria-pressed="false"><kbd>V</kbd><svg aria-hidden="true" focusable="false"><use href="#i-select"/></svg><span class="key__name">Select, move</span></button>
-          <button type="button" class="key is-tool" data-key="b" aria-label="Pixelate (B)" aria-pressed="false"><kbd>B</kbd><svg aria-hidden="true" focusable="false"><use href="#i-pixelate"/></svg><span class="key__name">Pixelate</span></button>
-          <button type="button" class="key is-tool" data-key="n" aria-label="Step marker (N)" aria-pressed="false"><kbd>N</kbd><svg aria-hidden="true" focusable="false"><use href="#i-step"/></svg><span class="key__name">Step marker</span></button>
-          <button type="button" class="key is-tool" data-key="m" aria-label="Measurement (M)" aria-pressed="false"><kbd>M</kbd><svg aria-hidden="true" focusable="false"><use href="#i-measure"/></svg><span class="key__name">Measurement</span></button>
-        </div>
-      </div>
-      <p class="kb__now js-only" aria-hidden="true" data-now></p>
-
-      <dl class="keylist">
-        <div><dt><kbd>V</kbd></dt><dd>Select, move</dd></div>
-        <div><dt><kbd>A</kbd></dt><dd>Arrow</dd></div>
-        <div><dt><kbd>R</kbd></dt><dd>Rectangle</dd></div>
-        <div><dt><kbd>C</kbd></dt><dd>Circle</dd></div>
-        <div><dt><kbd>O</kbd></dt><dd>Rounded rectangle</dd></div>
-        <div><dt><kbd>L</kbd></dt><dd>Line</dd></div>
-        <div><dt><kbd>P</kbd></dt><dd>Pencil</dd></div>
-        <div><dt><kbd>H</kbd></dt><dd>Highlight</dd></div>
-        <div><dt><kbd>F</kbd></dt><dd>Spotlight</dd></div>
-        <div><dt><kbd>T</kbd></dt><dd>Text</dd></div>
-        <div><dt><kbd>B</kbd></dt><dd>Pixelate</dd></div>
-        <div><dt><kbd>N</kbd></dt><dd>Step marker</dd></div>
-        <div><dt><kbd>I</kbd></dt><dd>Eyedropper</dd></div>
-        <div><dt><kbd>M</kbd></dt><dd>Measurement</dd></div>
-        <div><dt><kbd>X</kbd></dt><dd>Redact</dd></div>
-      </dl>
-
-      <div class="tools__notes">
-        <p><kbd>Ctrl+Z</kbd> and <kbd>Ctrl+Shift+Z</kbd> undo and redo, so nothing you draw is final until you copy. The scroll wheel changes the tool size. Highlight multiplies like a real highlighter, so dark text stays readable. Step markers number themselves.</p>
-        <p>Redact draws a solid box, and nothing under it reaches the copy. Pixelate only blurs, which is fine for a face in a crowd and not for a password. Rectangles, circles, lines and arrows can be an outline, dashed or filled: <kbd>D</kbd> switches. Hold <kbd>Shift</kbd> for squares, circles and lines at 15° steps. The arrow keys move the pointer, the region or the selected annotation one pixel at a time, ten with <kbd>Shift</kbd>, and a magnifier shows the pixels under the pointer while you place the region.</p>
-        <p>Every key is rebindable in Settings › Keys: click a binding and press the new combination. Settings refuses a combination another binding already uses, one Windows keeps for itself <span class="nowrap">(<kbd>Alt+Tab</kbd>,</span> <kbd>Win+L</kbd>), or a global hotkey another app has registered, and says which.</p>
-        <p>Dark and light modes, Cyclorama Dawn (LX 263 dark and LX 512 light) from the <a href="https://real-fruit-snacks.github.io/rfs-brand/">RFS brand system</a>. Five annotation colours, or any <code>#rrggbb</code>.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="after" aria-labelledby="after-h">
-    <div class="wrap after__in">
-      <h2 id="after-h">AFTER THE CAPTURE</h2>
-      <dl class="spec">
-        <div><dt>Copy</dt><dd><kbd>Enter</kbd> or <kbd>Ctrl+C</kbd>. The selection and everything drawn on it, ready to paste.</dd></div>
-        <div><dt>Save</dt><dd><kbd>Ctrl+S</kbd>. A PNG, JPEG or WebP save dialog, or straight into your captures folder if you turn the dialog off.</dd></div>
-        <div><dt>Pin</dt><dd>Keeps the capture on screen as an <span class="nowrap">always-on-top</span> window, for reference while you work.</dd></div>
-        <div><dt>OCR</dt><dd>Runs the Windows OCR API on the capture and copies the text. Windows only, and the OCR language pack for your display language has to be installed.</dd></div>
-        <div><dt>Upload</dt><dd>Anonymous upload to Imgur. It ships with no client ID: register one at api.imgur.com and set it in Settings or <code>SCREEN_MARK_IMGUR_CLIENT_ID</code>.</dd></div>
-        <div><dt>Send</dt><dd>Hands the capture to a command of your own, an upload script or a copy to a share, and copies what it prints.</dd></div>
-        <div><dt>History</dt><dd>The last 20 captures, in their own window: copy one again, save it, delete it, or mark it up again with its arrows and text still editable.</dd></div>
-      </dl>
-      <p class="after__switches">Two switches in Settings › Capture change the region flow. <b>Save a file every time I copy</b> writes a PNG alongside each copy. <b>Copy as soon as a region is drawn</b> skips the toolbar, so drag and release is the whole job.</p>
-    </div>
-  </section>
-
-  <section class="why" aria-labelledby="why-h">
-    <div class="wrap">
-      <h2 id="why-h" class="visually-hidden">Why it exists</h2>
-      <blockquote>
-        <p>I wanted a screenshot tool that <mark>starts in under a second</mark>, draws an arrow without a round trip through a web view, and leaves no background service I didn’t ask for.</p>
-      </blockquote>
-      <p class="why__parts">This is that: <code>winit</code> for windows, <code class="nowrap">tiny-skia</code> for drawing, a tray icon, three global hotkeys and a TOML file. The release is one exe with no browser engine inside.</p>
-    </div>
-  </section>
-
-  <section class="install" id="install" aria-labelledby="install-h">
-    <div class="wrap install__in">
-      <div class="install__head">
-        <h2 id="install-h">INSTALL</h2>
-        <ol class="steps">
-          <li><span>Download the installer and run it. It installs for your user only, so it doesn’t ask for admin rights.</span></li>
-          <li><span>Open screen-mark from the Start menu. It starts in the tray, by the clock; Windows may tuck the icon under the <kbd>^</kbd> arrow there.</span></li>
-          <li><span>Press <kbd>Ctrl+PrtSc</kbd> to save and copy a screen, or <kbd>Ctrl+Shift+S</kbd> to open the overlay.</span></li>
-        </ol>
-      </div>
-      <div class="install__body">
-        <ul class="files">
-          <li>
-            <span class="files__os">Windows 10 and 11</span>
-            <div class="files__set">
-              <p><a class="btn files__btn" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.4.4/screen-mark-v2.4.4-windows-x64.msi">Download the installer</a></p>
-              <p class="files__note"><span class="files__file">screen-mark-v2.4.4-windows-x64.msi</span>, with a Start menu entry. A 1.x MSI is upgraded in place.</p>
-              <p><a class="files__name" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.4.4/screen-mark-v2.4.4-windows-x64.zip">screen-mark-v2.4.4-windows-x64.zip</a></p>
-              <p class="files__note">Portable. The exe asks before it installs itself to AppData.</p>
-              <p class="files__note">Neither is code-signed yet, so Windows SmartScreen may stop the first run: choose <b>More info</b>, then <b>Run anyway</b>.</p>
-            </div>
-          </li>
-          <li id="linux">
-            <span class="files__os">Linux</span>
-            <div class="files__set">
-              <p><a class="files__name" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.4.4/screen-mark-v2.4.4-linux-x64.tar.gz">screen-mark-v2.4.4-linux-x64.tar.gz</a></p>
-              <p class="files__note">X11, or Wayland through the desktop’s screenshot portal; experimental. Built on Ubuntu 24.04; it needs GTK 3, libxdo, libxkbcommon-x11 and an AppIndicator library for the tray (on Ubuntu, <code>sudo apt install <span class="nowrap">libxdo3</span> <span class="nowrap">libxkbcommon-x11-0</span> <span class="nowrap">libayatana-appindicator3-1</span></code>). Extract, <code class="nowrap">chmod +x screen-mark</code>, run it: it starts in the tray, with the same hotkeys.</p>
-            </div>
-          </li>
-        </ul>
-        <p class="install__all">The <a href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/latest">latest release</a> lists every file with its <span class="nowrap">SHA-256</span> checksum, also in <span class="nowrap">SHA256SUMS.txt</span>.</p>
-
-        <div class="cargo" id="source">
-          <p id="cargo-l">Or build it from source with <a href="https://rustup.rs">Rust</a> 1.88 or later:</p>
-          <div class="rfs-code-card">
-            <div class="rfs-code-head">
-              <span class="rfs-badge b-steel"><span class="k">[shell]</span> Build from source</span>
-              <button type="button" class="rfs-code-copy copy" aria-label="Copy the cargo command" data-copy="cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --locked">Copy</button>
-            </div>
-            <pre class="rfs-code-block"><code><span class="rfs-tok-fn">cargo</span> install <span class="rfs-tok-kw">--git</span> <span class="rfs-tok-str">https://github.com/Real-Fruit-Snacks/screen-mark</span> <span class="rfs-tok-kw">--locked</span></code></pre>
+        <div class="landscape" aria-hidden="true">
+          <div class="frame">
+            <span class="size">640 × 480</span><i></i><i></i><i></i><i></i>
+            <svg viewBox="0 0 100 100" class="arrow"><path d="M92 92 11 11 M11 60V11H60"/></svg>
           </div>
         </div>
-
-        <h3>From the command line</h3>
-        <dl class="cli">
-          <div><dt><code>screen-mark</code></dt><dd>Starts in the tray.</dd></div>
-          <div><dt><code>screen-mark capture --clipboard</code></dt><dd>Captures the full screen to the clipboard, no UI.</dd></div>
-          <div><dt><code>screen-mark capture --save out.png</code></dt><dd>Captures the full screen to a file, no UI.</dd></div>
-          <div><dt><code>screen-mark capture --delay 5</code></dt><dd>Counts down five seconds on screen, then opens the overlay.</dd></div>
-          <div><dt><code>screen-mark edit photo.png</code></dt><dd>Opens an image to mark up; with no file, the clipboard’s image.</dd></div>
-          <div><dt><code>screen-mark install</code></dt><dd>Copies the exe to AppData with a Start Menu entry and PATH. <code>uninstall</code> removes it.</dd></div>
+      </div>
+    </section>
+    <section class="wrap shortcuts" aria-labelledby="how">
+      <h2 class="sr" id="how">Capture shortcuts</h2>
+      <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-capture"/></svg><div><h3>Region or window</h3><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></div></article>
+      <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-image"/></svg><div><h3>Save and copy a screen</h3><kbd>Ctrl</kbd> + <kbd>PrintScreen</kbd></div></article>
+      <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-refresh"/></svg><div><h3>Repeat the last region</h3><kbd>Shift</kbd> + <kbd>PrintScreen</kbd></div></article>
+    </section>
+    <section class="wrap block" id="tools" aria-labelledby="demo-title">
+      <p class="kicker">Interactive preview</p>
+      <h2 id="demo-title">Try the markup tools</h2>
+      <p class="sub">Draw on the sample, then copy or save your image. Everything stays in this browser tab.</p>
+      <noscript>Enable JavaScript for the interactive demo. You can still download the desktop app below.</noscript>
+      <div id="demo" class="studio" hidden>
+        <div class="bar">
+          <div id="palette" class="buttons" role="group" aria-label="Annotation tools"></div>
+          <div class="buttons" role="group" aria-label="Edit history">
+            <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4 4 10 10 16M4 10H15Q21 10 21 16V20"/></svg></button>
+            <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4 20 10 14 16M20 10H9Q3 10 3 16V20"/></svg></button>
+          </div>
+        </div>
+        <div class="canvas-area">
+          <canvas width="1280" height="640" tabindex="0" aria-label="Sample landscape. Choose a tool, then drag to annotate. Use arrow keys to move the pointer and Enter to start or finish a mark."></canvas>
+          <input id="text" maxlength="64" hidden placeholder="Type a label" aria-label="Annotation text. Enter to add, Escape to cancel.">
+        </div>
+        <div class="bar controls">
+          <div class="buttons" id="colors" role="group" aria-label="Drawing colour"></div>
+          <div class="actions">
+            <button class="rfs-btn" id="copy"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-copy"/></svg> Copy</button>
+            <button class="rfs-btn rfs-btn-beacon" id="save"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-download"/></svg> Save PNG</button>
+          </div>
+        </div>
+        <div class="help"><strong id="tool-name"></strong><span id="hint" role="status"></span></div>
+      </div>
+      <details id="guide"><summary>Tool shortcuts and keyboard controls <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-chevron-down"/></svg></summary>
+        <p>Focus the sample and press a tool’s key. Use the arrow keys to position the crosshair. Press Enter to start and again to finish. Hold Shift for smaller steps. Escape cancels a mark.</p>
+        <ul id="shortcuts"></ul>
+        <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#annotation-tools">Full desktop tool reference <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a>
+      </details>
+    </section>
+    <section class="wrap block" id="features" aria-labelledby="desktop">
+      <p class="kicker">Desktop app</p>
+      <h2 id="desktop">From capture to clipboard</h2>
+      <div class="features">
+        <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-edit"/></svg><h3>Keep the original</h3><p>Open a file or a clipboard image from the tray. Save a marked-up copy under a new name.</p></article>
+        <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-clock"/></svg><h3>Revisit a capture</h3><p>History keeps your last 20 captures with editable annotations. Turn it off in Settings whenever you like.</p></article>
+        <article><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-pin"/></svg><h3>Pin a reference</h3><p>Keep a screenshot above other windows while you work. On Windows, you can also copy text with OCR.</p></article>
+      </div>
+      <p class="privacy"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-lock"/></svg><span>Captures stay on your device unless you choose to share them. No account or telemetry. <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#offline-and-air-gapped-use">Offline setup</a></span></p>
+    </section>
+    <section id="install" class="wrap block" aria-labelledby="downloads">
+      <p class="kicker">Release 2.5.0</p>
+      <h2 id="downloads">Download Screen Mark</h2>
+      <p class="sub">Start the app from your system tray. Use Settings to change shortcuts, appearance and where captures are saved.</p>
+      <div class="packages">
+        <article><h3>Windows <span>10 and 11 · x64</span></h3>
+          <p>Choose the MSI for a Start menu entry or extract the portable ZIP and run <code>screen-mark.exe</code>.</p>
+          <div class="actions">
+            <a class="rfs-btn rfs-btn-beacon" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.msi"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-download"/></svg> Installer · MSI</a>
+            <a class="rfs-btn" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.zip">Portable · ZIP</a>
+          </div>
+        </article>
+        <article id="linux"><h3>Linux <span>Experimental · x64</span></h3>
+          <p>Extract the archive and run <code>./screen-mark</code>. On Wayland, bind a desktop shortcut to <code>screen-mark capture</code>.</p>
+          <div class="actions">
+            <a id="linux-file" class="rfs-btn" href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-linux-x64.tar.gz"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-download"/></svg> Linux · tar.gz</a>
+            <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#offline-and-air-gapped-use">Dependencies</a>
+          </div>
+        </article>
+      </div>
+      <p class="release"><a href="https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v2.5.0">Release notes and SHA-256 checksums <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a></p>
+      <details id="source"><summary>Build from source <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-chevron-down"/></svg></summary>
+        <p>Use Rust 1.88 or newer. On Linux, install the <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#building-with-no-internet">build dependencies</a> first.</p>
+        <div class="rfs-code-card">
+          <div class="rfs-code-head">
+            <span class="rfs-badge b-steel"><span class="k">[shell]</span> Cargo</span>
+            <button class="rfs-code-copy" id="command"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-copy"/></svg> Copy command</button>
+          </div>
+          <pre class="rfs-code-block"><code><span class="rfs-tok-fn">cargo</span> install <span class="rfs-tok-kw">--git</span> <span class="rfs-tok-str">https://github.com/Real-Fruit-Snacks/screen-mark</span> <span class="rfs-tok-kw">--tag</span> v2.5.0 <span class="rfs-tok-kw">--locked</span></code></pre>
+        </div>
+      </details>
+      <details><summary>Use the command line <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-chevron-down"/></svg></summary>
+        <dl>
+          <dt><code>screen-mark</code></dt><dd>Start in the tray.</dd>
+          <dt><code>screen-mark capture --save out.png</code></dt><dd>Save a full-screen capture to a file.</dd>
+          <dt><code>screen-mark capture --delay 5</code></dt><dd>Wait five seconds, then open the overlay.</dd>
+          <dt><code>screen-mark edit photo.png</code></dt><dd>Annotate a file. Omit the path to use a clipboard image.</dd>
         </dl>
-        <p class="install__config">Settings are written on first run to <code>%APPDATA%\<wbr><span class="nowrap">screen-mark</span>\<wbr>config.toml</code> on Windows or <code>~/.config/<wbr><span class="nowrap">screen-mark</span>/<wbr>config.toml</code> on Linux. Every key is optional; <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/CONFIGURATION.md">the configuration guide lists them</a>.</p>
+        <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md">All commands and shortcuts <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a>
+      </details>
+      <details id="known-issues"><summary>Platform support and known issues <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-chevron-down"/></svg></summary>
+        <p>Windows OCR requires the language pack for your display language. Some Store windows can’t be selected by click. If a shortcut is taken, change it in Settings under Keys.</p>
+        <p>Linux tests cover X11 on Ubuntu. Wayland uses the desktop screenshot portal and has no global shortcuts. On X11, use the tray app for clipboard captures so the clipboard remains available.</p>
+        <p>Optional Imgur uploads require your own client ID. See <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md#known-issues">known issues</a> or <a href="https://github.com/Real-Fruit-Snacks/screen-mark/issues">report a problem</a>.</p>
+      </details>
+    </section>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#top"><img src="icon.svg" width="30" height="30" alt="">Screen Mark</a>
+        <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md">Usage</a>
+        <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/CONFIGURATION.md">Configuration</a>
+        <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/LICENSE">MIT license</a>
+        <a href="https://real-fruit-snacks.github.io/">Real-Fruit-Snacks <svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-arrow-up-right"/></svg></a>
       </div>
-    </div>
-  </section>
-
-  <section class="limits" id="known-issues" aria-label="Tested on and known issues">
-    <div class="wrap limits__in">
-      <div>
-        <h2>TESTED ON</h2>
-        <ul class="plain">
-          <li><b>Windows 11</b>, Rust stable. My daily machine; every release is used in anger before it’s tagged.</li>
-          <li><b>Windows Server 2025</b>, Rust stable. CI builds, tests and runs clippy on every push.</li>
-          <li><b>Ubuntu 24.04 on X11</b>, Rust stable. CI builds and tests, then drives the real binary on a virtual display with two monitors.</li>
-          <li><b>Wayland</b>: capture goes through the screenshot portal, tested on CI against a stand-in, not yet on a real GNOME or KDE session.</li>
-          <li><b>Not tested:</b> Windows 10, which it supports but I don’t run; and macOS, where it doesn’t build.</li>
-        </ul>
-      </div>
-      <div>
-        <h2>KNOWN ISSUES</h2>
-        <ul class="plain">
-          <li>Linux capture is experimental. Multi-monitor and HiDPI aren’t verified there. Wayland has no global hotkeys: bind a desktop shortcut to <code>screen-mark capture</code>.</li>
-          <li>OCR is Windows only and needs the OCR language pack for your display language.</li>
-          <li>Imgur upload needs your own client ID.</li>
-          <li>Window capture skips cloaked UWP windows on purpose, so some Store apps can’t be picked by click.</li>
-          <li><kbd>Ctrl+PrtSc</kbd> and <kbd>Shift+PrtSc</kbd> are taken on some machines. <span class="nowrap">screen-mark</span> says so and lets you pick another key.</li>
-          <li>Linux: <code>capture --clipboard</code> loses the image when the command exits, because X11 clipboards live in the owning process. The tray app’s clipboard is fine.</li>
-          <li>Upgrading from HydroShot 1.x (screen-mark’s old name) moves your config, history and autostart across. Run <code>hydroshot uninstall</code> once to remove an old <span class="nowrap">self-installed</span> copy.</li>
-        </ul>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer class="foot">
-  <div class="wrap foot__in">
-    <p class="foot__name">screen-mark 2.4.4 &middot; MIT &middot; an <a href="https://real-fruit-snacks.github.io/">RFS</a> tool</p>
-    <p class="foot__links"><a href="https://github.com/Real-Fruit-Snacks/screen-mark">Source</a> <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/USAGE.md">Usage</a> <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/docs/CONFIGURATION.md">Configuration</a> <a href="https://github.com/Real-Fruit-Snacks/screen-mark/releases">Releases</a> <a href="https://github.com/Real-Fruit-Snacks/screen-mark/blob/main/CHANGELOG.md">Changelog</a></p>
-    <p class="foot__colophon">Set in Big Shoulders Stencil, Albert Sans, and Azeret Mono. Toolbar icons from Lucide, the same set the app draws.</p>
-  </div>
-</footer>
-</div>
-
-<div id="rfs-toast" class="rfs-toast is-ok" role="status" aria-live="polite" popover="manual"></div>
+    </footer>
+  </main>
 </body>
 </html>

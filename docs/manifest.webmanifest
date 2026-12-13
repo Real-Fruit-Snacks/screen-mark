@@ -1,6 +1,6 @@
 {
-  "name": "screen-mark",
-  "short_name": "screen-mark",
+  "name": "Screen Mark",
+  "short_name": "Screen Mark",
   "start_url": "./",
   "display": "standalone",
   "icons": [
@@ -22,5 +22,6 @@
     }
   ],
   "theme_color": "#050507",
-  "background_color": "#050507"
+  "background_color": "#050507",
+  "description": "Screenshot capture and annotation for Windows and Linux"
 }

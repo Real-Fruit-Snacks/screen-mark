@@ -71,6 +71,9 @@ pub struct OverlayState {
     pub select_drag_start: Option<Point>,
     pub resize_handle: Option<ResizeHandle>,
     pub icon_cache: IconCache,
+    pub tooltips: Vec<String>,
+    pub select_all_key: Option<crate::keys::Binding>,
+    pub save_key: Option<crate::keys::Binding>,
     pub eyedropper_preview: Option<Color>,
     /// In-overlay toast notification (visible on top of the overlay)
     pub toast_message: Option<String>,
@@ -133,6 +136,7 @@ fn clip(sel: Selection, canvas: Selection) -> Option<Selection> {
 
 impl OverlayState {
     pub fn new(screenshot: CapturedScreen, config: &crate::config::Config) -> Self {
+        let report = config.key_report();
         let color = config.default_color();
         let thickness = config.clamped_thickness();
 
@@ -187,6 +191,9 @@ impl OverlayState {
             select_drag_start: None,
             resize_handle: None,
             icon_cache: IconCache::new(),
+            tooltips: crate::overlay::toolbar::tooltips(&report),
+            select_all_key: report.binding(crate::keys::KeyId::SelectAll),
+            save_key: report.binding(crate::keys::KeyId::Save),
             eyedropper_preview: None,
             toast_message: None,
             toast_until: None,

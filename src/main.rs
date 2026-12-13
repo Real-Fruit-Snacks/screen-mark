@@ -866,7 +866,8 @@ impl App {
             .with_decorations(false)
             .with_visible(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_title("screen-mark");
+            .with_title("screen-mark")
+            .with_window_icon(window_icon());
         let opened = open_window(event_loop, attrs).and_then(|(window, surface)| {
             let pixmap = tiny_skia::Pixmap::new(w, h)
                 .ok_or_else(|| format!("no memory for a {w} \u{00d7} {h} image"))?;
@@ -1741,6 +1742,12 @@ fn open_window(
 
 /// The app icon, for a window's title bar and taskbar button.
 fn window_icon() -> Option<winit::window::Icon> {
+    static ICON: std::sync::LazyLock<Option<winit::window::Icon>> =
+        std::sync::LazyLock::new(load_window_icon);
+    ICON.clone()
+}
+
+fn load_window_icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(include_bytes!("../assets/icon.png"))
         .ok()?
         .to_rgba8();
