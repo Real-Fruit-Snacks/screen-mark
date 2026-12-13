@@ -7,14 +7,14 @@ Screenshot capture and annotation for Windows and Linux
   <img src="docs/assets/cover-dark.svg" width="100%" alt="Screen Mark crop frame and orange arrow over an alpine sunrise">
 </picture>
 
-[Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v2.5.0](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v2.5.0) · [What changed](CHANGELOG.md)
+[Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v2.5.1](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v2.5.1) · [What changed](CHANGELOG.md)
 
 ## Get started
 
 | Platform | Download |
 | --- | --- |
-| Windows 10 and 11, x64 | [MSI installer](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.msi) or [portable ZIP](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-windows-x64.zip) |
-| Linux, x64 · experimental | [tar.gz archive](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.0/screen-mark-v2.5.0-linux-x64.tar.gz) and [dependencies](docs/USAGE.md#offline-and-air-gapped-use) |
+| Windows 10 and 11, x64 | [MSI installer](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.1/screen-mark-v2.5.1-windows-x64.msi) or [portable ZIP](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.1/screen-mark-v2.5.1-windows-x64.zip) |
+| Linux, x64 · experimental | [tar.gz archive](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v2.5.1/screen-mark-v2.5.1-linux-x64.tar.gz) and [dependencies](docs/USAGE.md#offline-and-air-gapped-use) |
 
 Start `screen-mark` and press **Ctrl+Shift+S**. Click a window or drag a region.
 Press **A** to draw an arrow, **N** to number a step or **X** to cover private details.
@@ -38,7 +38,7 @@ Captures stay local unless you share them. No account or telemetry.
 To build from source, install Rust 1.88 or later and the [platform dependencies](docs/USAGE.md#building-with-no-internet), then run
 
 ```sh
-cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --tag v2.5.0 --locked
+cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --tag v2.5.1 --locked
 ```
 
 ## License
