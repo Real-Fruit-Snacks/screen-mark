@@ -415,9 +415,6 @@ fn draw_elements(
     preview: Option<&Annotation>,
     drawn: &mut Drawn,
 ) {
-    let width = pixmap.width() as usize;
-    let height = pixmap.height() as usize;
-
     // 2b. Crosshair guide lines through cursor for precise alignment
     let show_crosshair = state.selection.is_none() || state.is_selecting;
     if show_crosshair {
@@ -473,9 +470,6 @@ fn draw_elements(
             drawn.add(Area::around(x, y, 0.0, h, 3.0));
             drawn.add(Area::around(x + w, y, 0.0, h, 3.0));
         }
-
-        // 4b. Selection size label
-        drawn.add(render_size_label(pixmap, sel, width as f32, height as f32));
     }
 
     // 5. Annotations, plus the one being drawn or the text being typed,
@@ -538,8 +532,11 @@ fn draw_elements(
     }
 
     // 8. Toolbar (only if there is a selection)
-    if let Some(sel) = state.selection {
-        render_toolbar(state, &sel, pixmap, drawn);
+    if let (Some(sel), Some(toolbar)) = (state.selection, state.toolbar()) {
+        if let Some(label) = render_size_label(pixmap, &sel, &toolbar) {
+            drawn.add(label);
+        }
+        render_toolbar(state, &toolbar, pixmap, drawn);
     }
 
     // 8b. Magnifier, while a region is being placed, dragged out or resized
@@ -869,18 +866,12 @@ fn render_selection_highlight(pixmap: &mut tiny_skia::Pixmap, x: f32, y: f32, w:
 
 fn render_toolbar(
     state: &mut OverlayState,
-    selection: &Selection,
+    toolbar: &Toolbar,
     pixmap: &mut tiny_skia::Pixmap,
     drawn: &mut Drawn,
 ) {
     let visible = &state.visible_buttons;
     let visible_count = visible.len();
-    let toolbar = Toolbar::position_in(
-        selection,
-        pixmap.width() as f32,
-        pixmap.height() as f32,
-        visible_count,
-    );
     let presets = Color::presets();
     // The bar and the shadow that sits a pixel right of it and two below.
     drawn.add(Area::around(
@@ -1173,14 +1164,52 @@ fn render_toolbar(
 
 use crate::overlay::toolbar::TOOLBAR_PADDING;
 
-/// Render a small label showing the selection dimensions (e.g. "1920 × 1080")
-/// near the bottom-right corner of the selection, flipping position if near screen edges.
+/// Prefer the top edge, then try the other open margins. Never obscure
+/// captured pixels or toolbar controls when the selection fills the screen.
+fn label_position(
+    sel: &Selection,
+    bar: &Toolbar,
+    screen: (f32, f32),
+    size: (f32, f32),
+) -> Option<(f32, f32)> {
+    let (w, h) = size;
+    let gap = 6.;
+    let x = sel.x.round().clamp(0., (screen.0 - w).max(0.));
+    let y = (sel.y + (sel.height - h) * 0.5)
+        .round()
+        .clamp(0., (screen.1 - h).max(0.));
+    let positions = [
+        (x, sel.y - h - gap),
+        (x, sel.y + sel.height + gap),
+        (sel.x + sel.width + gap, y),
+        (sel.x - w - gap, y),
+        (x, bar.y + bar.height + gap),
+        (x, bar.y - h - gap),
+    ];
+    positions
+        .into_iter()
+        .map(|(x, y)| (x.round(), y.round()))
+        .find(|&(x, y)| {
+            let clear = |left: f32, top: f32, width: f32, height: f32| {
+                x + w + 2. <= left
+                    || x >= left + width + 2.
+                    || y + h + 2. <= top
+                    || y >= top + height + 2.
+            };
+            x >= 0.
+                && y >= 0.
+                && x + w <= screen.0
+                && y + h <= screen.1
+                && clear(bar.x, bar.y, bar.width, bar.height)
+                && clear(sel.x, sel.y, sel.width, sel.height)
+        })
+}
+
 fn render_size_label(
     pixmap: &mut tiny_skia::Pixmap,
     sel: &Selection,
-    screen_w: f32,
-    screen_h: f32,
-) -> Area {
+    bar: &Toolbar,
+) -> Option<Area> {
     let font_size = 14.0;
 
     let label = format!("{} \u{00D7} {}", sel.width as u32, sel.height as u32);
@@ -1190,30 +1219,9 @@ fn render_size_label(
     let pad_y: f32 = 4.0;
     let pill_w = text_width + pad_x * 2.0;
     let pill_h = font_size + pad_y * 2.0;
-    let margin = 4.0;
+    let screen = (pixmap.width() as f32, pixmap.height() as f32);
+    let (pill_x, pill_y) = label_position(sel, bar, screen, (pill_w, pill_h))?;
 
-    // Default: bottom-right, offset outside selection
-    let mut pill_x = sel.x + sel.width - pill_w + margin;
-    let mut pill_y = sel.y + sel.height + margin;
-
-    // Flip left if near right edge
-    if pill_x + pill_w > screen_w {
-        pill_x = sel.x - margin;
-    }
-    // Flip above if near bottom edge
-    if pill_y + pill_h > screen_h {
-        pill_y = sel.y - pill_h - margin;
-    }
-
-    // Clamp to screen
-    if pill_x < 0.0 {
-        pill_x = 0.0;
-    }
-    if pill_y < 0.0 {
-        pill_y = 0.0;
-    }
-
-    // Draw background pill (dark semi-transparent rounded rect)
     if let Some(bg_path) = rounded_rect_path(pill_x, pill_y, pill_w, pill_h, 4.0) {
         let mut paint = Paint::default();
         paint.set_color(crate::theme::skia(crate::theme::bg_1(), 0.85));
@@ -1232,5 +1240,28 @@ fn render_size_label(
     let text_pos = crate::geometry::Point::new(pill_x + pad_x, pill_y + pad_y);
     let white = crate::theme::gcolor(crate::theme::text_normal(), 1.0);
     render_text_annotation(pixmap, &text_pos, &label, &white, font_size);
-    Area::around(pill_x, pill_y, pill_w, pill_h, 4.0)
+    Some(Area::around(pill_x, pill_y, pill_w, pill_h, 4.0))
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn dimensions_clear_the_toolbar_above_below_and_at_screen_edges() {
+        for width in [640., 1140., 1920.] {
+            for (y, height) in [(0., 190.), (56., 252.), (200., 220.), (0., 420.)] {
+                let sel = Selection {
+                    x: width - 494.,
+                    y,
+                    width: 494.,
+                    height,
+                };
+                let bar = Toolbar::position_in(&sel, width, 420., 26);
+                let (x, top) = label_position(&sel, &bar, (width, 420.), (92., 22.)).unwrap();
+                assert!(x >= 0. && x + 92. <= width && top >= 0. && top + 22. <= 420.);
+                assert!(top + 22. <= bar.y || top >= bar.y + bar.height || x + 92. <= bar.x);
+                assert!(top + 22. <= y || top >= y + height || x + 92. <= sel.x);
+            }
+        }
+    }
 }

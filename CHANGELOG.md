@@ -6,9 +6,10 @@ All notable changes to screen-mark will be documented in this file.
 
 ### Desktop
 
-- The markup toolbar wraps on narrow screens and stays inside the right edge of the display. Copy and Save stay within reach.
+- The markup toolbar wraps on narrow screens and stays inside the right edge of the display. Copy and Save stay within reach. Selection dimensions use the space outside the capture and clear the toolbar.
 - Tooltips and screen-reader labels follow your assigned shortcuts. The Toolbar tab in Settings shows the icon and current key for each tool.
-- The new Screen Mark capture frame and arrow identify the app in the tray, window chrome, installer and notifications. Windows refreshes the notification icon after an upgrade.
+- The new Screen Mark capture frame and arrow identify the app in the tray, window chrome, installer and notifications. Both platforms refresh the notification icon after an upgrade. The Linux archive includes an optional application menu entry and matching icon.
+- Updated the locked `serde_json` and `pin-project-lite` dependencies.
 - Dark and light themes have clearer text, controls, selection states and history thumbnails.
 
 ### Website

@@ -534,7 +534,7 @@ def test_system_notifications_go_to_dbus(app_factory):
         class N(dbus.service.Object):
             @dbus.service.method("org.freedesktop.Notifications", in_signature="susssasa{{sv}}i", out_signature="u")
             def Notify(self, app, rid, icon, summary, body, actions, hints, timeout):
-                open({received!r}, "a").write(f"{{app}}|{{summary}}|{{body}}\\n")
+                open({received!r}, "a").write(f"{{app}}|{{summary}}|{{body}}|{{icon}}\\n")
                 return 1
             @dbus.service.method("org.freedesktop.Notifications", out_signature="as")
             def GetCapabilities(self):
@@ -552,9 +552,17 @@ def test_system_notifications_go_to_dbus(app_factory):
         app.ready()
         key("ctrl+Print")
         wait_for(app.files, 5, what="file")
-        text = wait_for(lambda: os.path.exists(received) and open(received).read(), 5,
-                        what="a D-Bus notification")
-        assert "screen-mark|Saved and copied|" in text, text
+        # A startup notification can arrive before the capture is on the bus.
+        def capture_notice():
+            if os.path.exists(received):
+                with open(received) as notices:
+                    return next((line for line in notices if line.startswith("screen-mark|Saved and copied|")), None)
+
+        text = wait_for(capture_notice, 5, what="the saved capture notification")
+        icon = text.strip().rsplit("|", 1)[1]
+        assert icon == os.path.join(app.root, "data", "screen-mark", "notify-icon.png"), text
+        with Image.open(icon) as art:
+            assert art.size == (256, 256)
         never(lambda: windows(POPUP_NAME), 0.5, what="a popup in system mode")
     finally:
         server.kill()
