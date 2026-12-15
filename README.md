@@ -4,7 +4,7 @@ Screenshot capture and annotation for Windows and Linux
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/cover-light.svg">
-  <img src="docs/assets/cover-dark.svg" width="100%" alt="Screen Mark crop frame and orange arrow over an alpine sunrise">
+  <img src="docs/assets/cover-dark.svg" width="100%" alt="Screen Mark. A stylus points out a striped balloon in a selection over an alpine lake.">
 </picture>
 
 [Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v2.5.1](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v2.5.1) · [What changed](CHANGELOG.md)
