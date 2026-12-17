@@ -146,7 +146,7 @@ mod tests {
             .skip(1)
             .map(|s| s.split('"').next().unwrap())
             .collect();
-        assert_eq!(names.len(), 24);
+        assert_eq!(names.len(), 25);
         for name in names {
             for size in [16, 20, 24] {
                 let icon = render_icon_svg(&get_svg(name).unwrap(), size, "#F4F5F8").unwrap();

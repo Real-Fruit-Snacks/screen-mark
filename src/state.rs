@@ -21,6 +21,9 @@ use crate::window_detect::DetectedWindow;
 pub enum AppState {
     Idle,
     Capturing(Box<OverlayState>),
+    /// A scrolling capture runs: the overlay is closed, and the frame and
+    /// its controls are up (see `scroll_frame`).
+    Scrolling(Box<crate::scroll_frame::Running>),
 }
 
 /// What is moving the image about in the editor: the left button with
@@ -125,6 +128,9 @@ pub struct OverlayState {
     pub fetching: Option<Fetching>,
     /// "Copy as soon as a region is drawn" (`finish_on_release` in config).
     pub finish_on_release: bool,
+    /// Picking the area of a scrolling capture (its tray item or hotkey):
+    /// drawing a region, or Enter, starts it instead of copying.
+    pub scroll_pick: bool,
     /// Show the magnifier while a region is being placed (`magnifier` in
     /// config).
     pub magnifier: bool,
@@ -157,15 +163,21 @@ pub struct Fetching {
 }
 
 /// The toolbar buttons to show: what `[toolbar]` keeps, without Send
-/// when no `[send] command` is set.
+/// when no `[send] command` is set, and without Scrolling capture where
+/// it can't work (Wayland).
 fn visible_buttons(config: &crate::config::Config) -> Vec<usize> {
     use crate::overlay::toolbar::{ButtonAction, BUTTONS};
     let send = !config.send.command.trim().is_empty();
+    let scroll = crate::scroll_input::availability().is_ok();
     config
         .toolbar
         .visible_button_indices()
         .into_iter()
-        .filter(|i| send || BUTTONS.get(*i).map(|b| b.action) != Some(ButtonAction::Send))
+        .filter(|i| match BUTTONS.get(*i).map(|b| b.action) {
+            Some(ButtonAction::Send) => send,
+            Some(ButtonAction::Scroll) => scroll,
+            _ => true,
+        })
         .collect()
 }
 
@@ -259,6 +271,7 @@ impl OverlayState {
             window_frames: false,
             fetching: None,
             finish_on_release: config.general.finish_on_release,
+            scroll_pick: false,
             magnifier: config.general.magnifier,
             mods: crate::keys::Mods::NONE,
             draw_anchor: None,

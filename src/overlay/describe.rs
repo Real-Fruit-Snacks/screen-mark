@@ -95,6 +95,10 @@ impl OverlayState {
             "Capturing the window.".to_string()
         } else if self.window_pick.is_some() {
             "Point at a window and click to capture it. Escape cancels.".to_string()
+        } else if self.scroll_pick && self.selection.is_none() && !self.is_selecting {
+            "Scrolling capture: drag over the part of the window that scrolls. The capture \
+             starts when you let go. Escape cancels."
+                .to_string()
         } else if self.is_selecting || self.drag_zone.is_some() {
             "Selecting.".to_string()
         } else {

@@ -26,6 +26,16 @@ pub enum Commands {
         /// Delay in seconds before capturing
         #[arg(long, default_value_t = 0)]
         delay: u64,
+
+        /// Scrolling capture: drag over the part of a window that scrolls,
+        /// then scroll it. The stitched image opens in the editor, or goes
+        /// to --clipboard / --save
+        #[arg(long)]
+        scroll: bool,
+
+        /// With --scroll: scroll automatically from the start
+        #[arg(long, requires = "scroll")]
+        auto: bool,
     },
 
     /// Mark up an image file (PNG, JPEG, WebP or BMP), or with no file,

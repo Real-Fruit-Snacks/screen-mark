@@ -47,6 +47,8 @@ pub enum Outcome {
     Upload,
     /// Run the `[send] command` on the capture.
     Send,
+    /// Start a scrolling capture of the selection.
+    Scroll,
     /// Open the colour picker, starting from this preset (a right-click on
     /// its swatch), then call `apply_picked_color`.
     PickColor(usize),
@@ -240,6 +242,7 @@ impl OverlayState {
                 KeyId::Ocr => Outcome::Ocr,
                 KeyId::Upload => Outcome::Upload,
                 KeyId::Send => Outcome::Send,
+                KeyId::Scroll => Outcome::Scroll,
                 KeyId::Undo | KeyId::Redo => {
                     let changed = if action == KeyId::Undo {
                         apply_undo(
@@ -316,6 +319,8 @@ impl OverlayState {
                 }
             }
             Some(Named::Delete | Named::Backspace) => self.delete_selected(),
+            // Picking a scrolling capture's area, Enter starts it.
+            Some(Named::Enter) if self.selection.is_some() && self.scroll_pick => Outcome::Scroll,
             // Quick copy: the same path as the Copy key and button.
             Some(Named::Enter) if self.selection.is_some() && fresh => Outcome::Copy,
             Some(Named::Enter) if self.selection.is_some() => Outcome::Nothing,
@@ -825,6 +830,12 @@ impl OverlayState {
         // Window capture: the click confirms the highlighted window.
         if self.window_pick.is_some() {
             tracing::info!("Window captured");
+            if self.selection.is_some() && self.scroll_pick {
+                // A scrolling capture grabs the live screen once the
+                // overlay closes: a covered window's own picture is no use.
+                self.window_pick = None;
+                return Outcome::Scroll;
+            }
             let then = if self.selection.is_some() && self.finish_on_release {
                 Outcome::CopyOnRelease
             } else {
@@ -934,6 +945,7 @@ impl OverlayState {
             Some(ButtonAction::Ocr) => Outcome::Ocr,
             Some(ButtonAction::Upload) => Outcome::Upload,
             Some(ButtonAction::Send) => Outcome::Send,
+            Some(ButtonAction::Scroll) => Outcome::Scroll,
             Some(ButtonAction::Pin) => Outcome::Pin,
             Some(ButtonAction::Copy) => Outcome::Copy,
             Some(ButtonAction::Save) => Outcome::Save,
@@ -1053,7 +1065,10 @@ impl OverlayState {
                 .filter(|sel| sel.width > least && sel.height > least);
             // A click, or a drag of a pixel or two, selects nothing.
             self.selection = drawn;
-            return if drawn.is_some() && self.finish_on_release {
+            return if drawn.is_some() && self.scroll_pick {
+                // Picking a scrolling capture's area: drawing it starts it.
+                Outcome::Scroll
+            } else if drawn.is_some() && self.finish_on_release {
                 // "Copy as soon as a region is drawn": skip markup, and
                 // the check for secrets (it would hold the overlay open).
                 Outcome::CopyOnRelease

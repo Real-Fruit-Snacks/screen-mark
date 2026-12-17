@@ -97,6 +97,11 @@ pub fn open(
     overlay.annotations = layout.annotations;
     overlay.sync_step_counter();
     overlay.finish_on_release = false;
+    // Scrolling capture grabs the screen, so it has no place here.
+    overlay.visible_buttons.retain(|i| {
+        crate::overlay::toolbar::BUTTONS.get(*i).map(|b| b.action)
+            != Some(crate::overlay::toolbar::ButtonAction::Scroll)
+    });
     overlay
 }
 
