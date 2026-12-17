@@ -32,6 +32,7 @@ cargo fmt --check
 - If you touched `src/renderer.rs`, run `cargo run --release --example overlay_bench` before and after: it times a frame at 4K and at two 4K screens.
 - The OCR tests that call Windows OCR are opt-in: `cargo test --test ocr_tests -- --ignored` (Windows, with an OCR language installed).
 - If you touched Settings or History, check them with a screen reader or `cargo run --example access_probe` (Windows).
+- If you touched `src/uia.rs` or `src/scroll_input.rs`, run `cargo run --example scroll_probe -- --wheel` (Windows, at an unlocked desktop, with the mouse left alone). It scrolls a list of its own through UI Automation and the mouse wheel, never another window, and checks the log holds none of the list's text.
 - If you touched `src/update/`, `tests/update_tests.rs` runs whole updates against release folders on disk, signed with keys made up for the test; the "program" in them is a script that answers `--version`. For the real thing, `screen-mark update --from <folder>` on a release build takes any folder that holds a signed `latest.json` and the downloads.
 - If you touched hotkeys, popups, the tray, Settings, or the capture flow, run the end-to-end tests too. They start the real binary on a virtual X display (Linux only) and need a few extra packages:
 
