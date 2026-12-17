@@ -31,6 +31,9 @@ check_for_secrets = true      # before Copy, Save, Pin, Upload or Send in the ov
 region = "Ctrl+Shift+S"       # was `capture` in 2.0; that name still works
 screenshot = "Ctrl+PrintScreen"
 last_region = "Shift+PrintScreen"  # the last region's area again, saved and copied
+scroll_capture = ""           # open the overlay to draw a scrolling capture's area; unbound at first
+scroll_finish = "Ctrl+Alt+Enter"   # only while a scrolling capture runs: finish it
+scroll_cancel = "Ctrl+Alt+Esc"     # only while a scrolling capture runs: throw it away
 
 [keys]                        # while marking up
 copy = "Ctrl+C"
@@ -42,6 +45,7 @@ pin = ""
 ocr = ""
 upload = ""
 send = ""                     # runs [send] command
+scroll = "PageDown"           # scrolling capture of the selection
 zoom_fit = "Ctrl+0"           # marking up an image: show all of it
 zoom_100 = "Ctrl+1"           # marking up an image: one image pixel to a screen pixel
 style = "d"                   # outline / dashed / filled; one key, like a tool
@@ -85,4 +89,5 @@ With `sign_saved_captures` on, the first signed save makes a key: `signing-key.p
 - `src/scan.rs` — finds keys, tokens, passwords, card numbers and email addresses in OCR's words.
 - `src/update/` — Ed25519-signed release updater.
 - `src/signing.rs` — signed captures and `screen-mark verify`; the format is in [SIGNING.md](SIGNING.md).
+- `src/scroll_session.rs` — a scrolling capture: grabbing, automatic scrolling and where its windows go, with `stitch.rs` (lining frames up), `scroll_input.rs` (scrolling other apps), `scroll_frame.rs` (the frame and controls) and `scrolling_app.rs` (the app's side).
 - `docs/` — the [project website](https://real-fruit-snacks.github.io/screen-mark/), deployed by `pages.yml` on every push to `main` (`.gitlab-ci.yml` mirrors it for air-gapped hosting).

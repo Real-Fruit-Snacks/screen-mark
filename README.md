@@ -27,6 +27,7 @@ On Wayland, bind a desktop shortcut to `screen-mark capture`.
 
 - **Ctrl+PrintScreen** saves and copies the monitor under the pointer.
 - **Shift+PrintScreen** captures the last region again.
+- **PageDown** on a selection starts a [scrolling capture](docs/USAGE.md#scrolling-capture): scroll, and it stitches one tall image.
 - **History** keeps up to 20 captures with editable markup. Turn it off in Settings.
 - **`screen-mark edit image.png`** opens a file. Omit the path to annotate a clipboard image.
 - **`screen-mark verify shot.png`** checks a [signed capture](docs/SIGNING.md). Signing is off until you turn it on in Settings.

@@ -15,6 +15,7 @@ Complete CLI commands, annotation tools, workflow details, updater verification,
 | `screen-mark capture --clipboard` | Captures the full screen to the clipboard, no UI |
 | `screen-mark capture --save out.png` | Captures the full screen to a file, no UI |
 | `screen-mark capture --delay 5` | Counts down five seconds on screen, then opens the overlay; with a flag above, captures instead |
+| `screen-mark capture --scroll` | Opens the overlay to draw an area, then stitches it into one tall image as it scrolls (see [Scrolling Capture](#scrolling-capture)). `--auto` scrolls it for you. The image opens in the editor; with `--clipboard` or `--save out.png` it goes there instead, and a cancelled capture then exits with 1. `--delay` counts down before the screen is frozen to draw the area |
 | `screen-mark edit photo.png` | Opens an image file to mark up; with no file, the image on the clipboard |
 | `screen-mark install` / `uninstall` | Copies the exe to AppData with a Start Menu entry and PATH; the portable exe asks before doing this |
 | `screen-mark update` | Looks for a newer release and installs it; `--check` only looks. See [Updating](#updating) |
@@ -68,9 +69,37 @@ The image keeps its own size: one bigger than the screen is shown smaller to fit
 
 The scroll wheel without `Ctrl` still changes the tool size, and while text is being typed `Space` types a space. Marks, the selection and the arrow keys work in the image's own pixels at any zoom: an arrow key moves a mark or the selection one image pixel, and the selection's size, the magnifier and the measurement tool give image pixels. `Ctrl+0` and `Ctrl+1` can be rebound in Settings › Keys. A capture of the screen is always shown as it is, so none of this applies there.
 
+## Scrolling Capture
+
+Scrolling capture grabs one area of the screen again and again while what is in it scrolls, and stitches the frames into one tall image: a long chat, a log, a document, a web page longer than the window. It needs Windows or an X11 session; Wayland doesn't let one app scroll another or watch the screen, so there it isn't offered.
+
+To start one, draw the part of the window that scrolls in the capture overlay (below the window's toolbar and above anything fixed at its bottom), then press the *Scrolling capture* button or `PageDown`. *Scrolling capture* in the tray menu opens the overlay for this: letting go of the drag starts it, and so does `Enter` after `Ctrl+A`. A global hotkey for the same is unbound until you set one in Settings › Keys. Marks don't carry into a scrolling capture: it won't start while the overlay has any. Undo them, and mark up the stitched image instead.
+
+While it runs, a thin frame shows the area and a bar of controls beside it shows how tall the image is so far. Neither is ever inside the area, so neither ends up in the picture, and neither takes the focus from the app you scroll. When nothing on screen is outside the area (a whole monitor with no other beside it, or `Ctrl+A`), the area is made smaller by the frame's width (3 pixels at 100% scale) on each side and by the controls' height at the top or the bottom, whichever leaves more, and the controls say so. Popups wait until the capture is over. Screen readers on Windows hear the mode, the height (at most every five seconds while only that changes) and how to finish, and can press the buttons.
+
+There are two ways to scroll:
+
+- **By hand**, the way it starts. Scroll with the wheel, the scrollbar or the keyboard, at any pace: frames are taken about fifteen times a second, and stopping to read is fine. Only scrolling down adds to the image. Scroll by less than the area shows at once; if a frame can't be lined up, the controls say so and scrolling back up a little picks it up again. Five minutes with nothing moving ends the capture, with what it has.
+- **Automatic**: *Auto-scroll* on the controls, or `capture --scroll --auto`. Screen Mark scrolls a step at a time, waits for each step to finish drawing, and stops at the end of the content. It uses UI Automation where the app offers it (many Windows lists and editors) and the mouse wheel elsewhere (browsers, Electron apps, X11): the wheel goes where the pointer is, so the pointer jumps into the area for each step and back. Moving the mouse, holding a button, another window coming up over the area, or a step that moves too far to line up hands the scrolling back to you, and the controls say why. *Scroll myself* stops it. Windows sends the wheel to the window under the pointer only while *Scroll inactive windows when I hover over them* is on in its mouse settings; with it off, click into the window first.
+
+*Finish*, or `Ctrl+Alt+Enter` in any app, ends the capture; *Cancel* or `Ctrl+Alt+Esc` throws it away. Pressing the scrolling capture hotkey again finishes too. Those two keys are only registered while a capture runs and can be changed in Settings › Keys; if one can't be registered (another app has it), the controls say so and the buttons still work. The stitched image opens in the editor at its own size, with a line saying how big it is and, if it stopped short, why. From there it is copied, saved, signed, kept in History and redacted like any other capture.
+
+Limits:
+
+- The image is at most 32,767 pixels tall and 64 million pixels in all (256 MB in memory, held twice for a moment when it ends): an area 3,840 pixels wide stops at 17,476. The capture ends by itself at the limit and keeps what it has.
+- The area must be at least 32 × 64 pixels.
+- A window's own sticky header and footer (rows that stay put while the rest scrolls) appear once, at the top and the bottom.
+
+What doesn't work:
+
+- Content that scrolls by a fraction of a pixel, as smooth scrolling can at some display scales and zoom levels: frames line up to whole rows only, so they may not line up at all.
+- An animation or video wider than a few dozen pixels in the area: it changes between frames, which then don't match.
+- A blank stretch taller than the area (a gap between sections, an empty page): there is nothing in it to line up with, so frames after it are dropped until something with detail is in view again with what came before.
+- Rows that repeat exactly (an empty table): a frame that fits in more than one place is dropped rather than guessed.
+
 ## Whole Web Pages
 
-screen-mark captures what is on the screen, so a web page longer than the window comes from the browser instead, then goes into the editor:
+[Scrolling capture](#scrolling-capture) stitches a long page from the screen. The browsers' own full-page screenshots draw the page in one go instead, which is exact even for pages with animations or blank stretches; take one, then mark it up in the editor:
 
 - Firefox: right-click the page, *Take Screenshot*, *Save full page*, then *Copy*. Run `screen-mark edit` (or *Mark up the clipboard image* in the tray menu) to open it.
 - Edge: *Settings and more* (`...`), *Screenshot*, *Capture full page*, then copy it. Open it the same way.
@@ -222,4 +251,5 @@ cargo test --offline
 - CLI `--save` writes PNG, JPEG, WebP or BMP, picked by the file extension; anything else is refused.
 - `Ctrl+PrintScreen` and `Shift+PrintScreen` are already taken on some machines (Greenshot, ShareX, and some keyboard utilities register them; Greenshot uses `Shift+PrintScreen` for its own last region). screen-mark shows a popup when a hotkey can't be registered; click it to pick another in Settings › Keys.
 - Linux: `screen-mark capture --clipboard` loses the image when the command exits, because X11 clipboards live in the owning process. The tray app's clipboard is fine.
+- Scrolling capture is new in 3.0, and so far has only been run against made-up frames and a made-up scroller in tests: grabbing a real screen, the mouse wheel and UI Automation scrolling real apps, the frame and controls staying out of focus, and placing them on monitors with different scale factors haven't been tried by hand yet, and neither has any of it on X11. On Wayland it isn't offered (no button, tray item or hotkey); `capture --scroll` says why and exits with 1.
 - Signed captures are new in 3.0. A signature survives only a byte-for-byte copy: an image editor, a chat app or a website that re-saves the picture, even losslessly, usually drops it, and a renamed WebP or BMP needs its `.screen-mark-signature.json` renamed with it.
