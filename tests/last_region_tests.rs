@@ -142,7 +142,7 @@ fn an_area_on_a_monitor_that_is_gone_crops_to_nothing() {
 fn the_hotkey_is_global_with_a_default_that_clashes_with_nothing() {
     assert_eq!(KeyId::LastRegion.scope(), Scope::Global);
     assert_eq!(KeyId::LastRegion.default_binding(), "Shift+PrintScreen");
-    assert_eq!(&KeyId::all()[..3], &KeyId::GLOBALS[..]);
+    assert_eq!(&KeyId::all()[..KeyId::GLOBALS.len()], &KeyId::GLOBALS[..]);
     let config = Config::default();
     assert_eq!(config.hotkey.last_region, "Shift+PrintScreen");
     let report = config.key_report();
