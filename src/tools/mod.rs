@@ -13,6 +13,7 @@ pub mod step_marker;
 pub mod text;
 
 use crate::geometry::{Color, Point, Size};
+use crate::view::View;
 use tiny_skia::{Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 /// Maximum number of entries in the undo stack before oldest entries are dropped.
@@ -257,27 +258,22 @@ fn shape_stroke(thickness: f32, style: ShapeStyle) -> Stroke {
     }
 }
 
-/// Draw a closed shape's `path` the way `style` says.
+/// Draw a closed shape's `path` the way `style` says, through `ts`.
 fn draw_shape(
     pixmap: &mut Pixmap,
     path: &tiny_skia::Path,
     paint: &Paint,
     thickness: f32,
     style: ShapeStyle,
+    ts: Transform,
 ) {
     if style == ShapeStyle::Filled {
-        pixmap.fill_path(
-            path,
-            paint,
-            tiny_skia::FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
+        pixmap.fill_path(path, paint, tiny_skia::FillRule::Winding, ts, None);
     }
     // A filled shape keeps its outline too, so it is as big as the outline
     // it was drawn with.
     let stroke = shape_stroke(thickness, style);
-    pixmap.stroke_path(path, paint, &stroke, Transform::identity(), None);
+    pixmap.stroke_path(path, paint, &stroke, ts, None);
 }
 
 /// Whether `kind` draws a shape that a style applies to, and whether that
@@ -402,7 +398,7 @@ pub fn render_annotations(
     if !lit.is_empty() {
         dim_outside(pixmap, &lit, backdrop);
     }
-    draw_annotations(annotations, preview, pixmap, backdrop);
+    draw_annotations(annotations, preview, pixmap, backdrop, View::IDENTITY);
 }
 
 /// The lit rectangle of every Spotlight in the list, in whole pixels:
@@ -430,12 +426,14 @@ pub fn spotlights(
 /// Everything `render_annotations` draws except the Spotlights' dimming:
 /// each annotation in order. The overlay uses this on a background that is
 /// already dimmed around the spotlights (see `renderer`), so the picture
-/// is the one `render_annotations` makes.
+/// is the one `render_annotations` makes, seen through `view`: positions,
+/// sizes and line widths are the image's, and `pixmap` is the window.
 pub fn draw_annotations(
     annotations: &[Annotation],
     preview: Option<&Annotation>,
     pixmap: &mut Pixmap,
     backdrop: Backdrop<'_>,
+    view: View,
 ) {
     let all = || annotations.iter().chain(preview);
 
@@ -451,6 +449,7 @@ pub fn draw_annotations(
             Some(backdrop.pixels),
             Some(backdrop.width),
             &redacted,
+            view,
         );
     }
 }
@@ -610,17 +609,27 @@ pub fn render_annotation(
     screenshot_pixels: Option<&[u8]>,
     screenshot_width: Option<u32>,
 ) {
-    render_with(annotation, pixmap, screenshot_pixels, screenshot_width, &[]);
+    render_with(
+        annotation,
+        pixmap,
+        screenshot_pixels,
+        screenshot_width,
+        &[],
+        View::IDENTITY,
+    );
 }
 
-/// `render_annotation`, given the areas the annotation list redacts.
+/// `render_annotation`, given the areas the annotation list redacts, and
+/// seen through `view` (see `draw_annotations`).
 fn render_with(
     annotation: &Annotation,
     pixmap: &mut Pixmap,
     screenshot_pixels: Option<&[u8]>,
     screenshot_width: Option<u32>,
     redacted: &[Redacted],
+    view: View,
 ) {
+    let ts = view.transform();
     match annotation {
         Annotation::Rectangle {
             top_left,
@@ -637,7 +646,7 @@ fn render_with(
             let rect = tiny_skia::Rect::from_xywh(top_left.x, top_left.y, size.width, size.height);
             if let Some(rect) = rect {
                 let path = PathBuilder::from_rect(rect);
-                draw_shape(pixmap, &path, &paint, *thickness, *style);
+                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
             }
         }
         Annotation::Arrow {
@@ -658,7 +667,7 @@ fn render_with(
             pb.line_to(end.x, end.y);
             if let Some(path) = pb.finish() {
                 let stroke = shape_stroke(*thickness, *style);
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
             }
 
             // Draw arrowhead (filled triangle)
@@ -670,13 +679,7 @@ fn render_with(
                 pb.line_to(points[2].x, points[2].y);
                 pb.close();
                 if let Some(path) = pb.finish() {
-                    pixmap.fill_path(
-                        &path,
-                        &paint,
-                        tiny_skia::FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
                 }
             }
         }
@@ -701,7 +704,7 @@ fn render_with(
                     width: *thickness,
                     ..Stroke::default()
                 };
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
             }
         }
         Annotation::Text {
@@ -710,7 +713,7 @@ fn render_with(
             color,
             font_size,
         } => {
-            render_text_annotation(pixmap, position, text, color, *font_size);
+            render_text_viewed(pixmap, view, position, text, color, *font_size);
         }
         Annotation::Ellipse {
             center,
@@ -741,7 +744,7 @@ fn render_with(
             pb.cubic_to(cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
             pb.close();
             if let Some(path) = pb.finish() {
-                draw_shape(pixmap, &path, &paint, *thickness, *style);
+                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
             }
         }
         Annotation::Line {
@@ -761,7 +764,7 @@ fn render_with(
             pb.line_to(end.x, end.y);
             if let Some(path) = pb.finish() {
                 let stroke = shape_stroke(*thickness, *style);
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
             }
         }
         Annotation::Highlight {
@@ -780,7 +783,7 @@ fn render_with(
                 // light backgrounds take the tint, and overlaps don't wash out.
                 paint.blend_mode = tiny_skia::BlendMode::Multiply;
                 paint.anti_alias = false;
-                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                pixmap.fill_rect(rect, &paint, ts, None);
             }
         }
         Annotation::StepMarker {
@@ -835,13 +838,7 @@ fn render_with(
                 let mut paint = Paint::default();
                 paint.set_color((*color).into());
                 paint.anti_alias = true;
-                pixmap.fill_path(
-                    &path,
-                    &paint,
-                    tiny_skia::FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
 
                 // White border
                 let mut border = Paint::default();
@@ -851,7 +848,7 @@ fn render_with(
                     width: 2.0,
                     ..Stroke::default()
                 };
-                pixmap.stroke_path(&path, &border, &stroke, Transform::identity(), None);
+                pixmap.stroke_path(&path, &border, &stroke, ts, None);
             }
 
             // Black text for consistent readability on all circle colors
@@ -867,8 +864,9 @@ fn render_with(
             // render_text_annotation treats position as the TOP of the text
             let text_x = position.x - total_width * 0.5;
             let text_y = position.y - text_height * 0.5;
-            render_text_annotation(
+            render_text_viewed(
                 pixmap,
+                view,
                 &Point::new(text_x, text_y),
                 &num_str,
                 &text_color,
@@ -896,14 +894,24 @@ fn render_with(
             let rh = (size.height + top_left.y.min(0.0)).max(0.0) as usize;
             let rx = top_left.x.max(0.0) as usize;
             let ry = top_left.y.max(0.0) as usize;
-            let pm_w = pixmap.width() as usize;
-            let pm_h = pixmap.height() as usize;
+            // Only the cells that show in the pixmap: zoomed in on a large
+            // image, a few of them.
+            let (shown_x0, shown_x1) = (
+                view.image_col(0),
+                view.image_col(pixmap.width() as i64 - 1) + 1,
+            );
+            let (shown_y0, shown_y1) = (
+                view.image_row(0),
+                view.image_row(pixmap.height() as i64 - 1) + 1,
+            );
+            let first =
+                |shown: i64, origin: usize| (shown - origin as i64).max(0) as usize / bs * bs;
 
-            let mut by = 0;
-            while by < rh {
+            let mut by = first(shown_y0, ry);
+            while by < rh && ((ry + by) as i64) < shown_y1 {
                 let bh = bs.min(rh - by);
-                let mut bx = 0;
-                while bx < rw {
+                let mut bx = first(shown_x0, rx);
+                while bx < rw && ((rx + bx) as i64) < shown_x1 {
                     let bw = bs.min(rw - bx);
                     let px_x = rx + bx;
                     let px_y = ry + by;
@@ -942,35 +950,13 @@ fn render_with(
                         sum_g.checked_div(count),
                         sum_b.checked_div(count),
                     ) {
-                        let avg_r = avg_r as f32 / 255.0;
-                        let avg_g = avg_g as f32 / 255.0;
-                        let avg_b = avg_b as f32 / 255.0;
-
-                        // Clamp fill rect to pixmap bounds
-                        let fill_x = px_x.min(pm_w);
-                        let fill_y = px_y.min(pm_h);
-                        let fill_w = bw.min(pm_w.saturating_sub(fill_x));
-                        let fill_h = bh.min(pm_h.saturating_sub(fill_y));
-
-                        if fill_w > 0 && fill_h > 0 {
-                            if let Some(rect) = tiny_skia::Rect::from_xywh(
-                                fill_x as f32,
-                                fill_y as f32,
-                                fill_w as f32,
-                                fill_h as f32,
-                            ) {
-                                let mut paint = Paint::default();
-                                if let Some(c) =
-                                    tiny_skia::Color::from_rgba(avg_r, avg_g, avg_b, 1.0)
-                                {
-                                    paint.set_color(c);
-                                } else {
-                                    paint.set_color(tiny_skia::Color::BLACK);
-                                }
-                                paint.anti_alias = false;
-                                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                            }
-                        }
+                        let cell = (
+                            px_x as i64,
+                            px_y as i64,
+                            (px_x + bw) as i64,
+                            (px_y + bh) as i64,
+                        );
+                        fill_pixels(pixmap, view, cell, [avg_r as u8, avg_g as u8, avg_b as u8]);
                     }
 
                     bx += bs;
@@ -992,22 +978,15 @@ fn render_with(
                 let mut paint = Paint::default();
                 paint.set_color((*color).into());
                 paint.anti_alias = true;
-                draw_shape(pixmap, &path, &paint, *thickness, *style);
+                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
             }
         }
         Annotation::Redact { .. } => {
             if let Some(r) = Redacted::of(annotation) {
-                // Whole pixels, no anti-aliasing, and the colour replaces
-                // what is there instead of blending with it.
-                let rect =
-                    tiny_skia::Rect::from_ltrb(r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32);
-                if let Some(rect) = rect {
-                    let mut paint = Paint::default();
-                    paint.set_color_rgba8(r.rgb[0], r.rgb[1], r.rgb[2], 255);
-                    paint.anti_alias = false;
-                    paint.blend_mode = tiny_skia::BlendMode::Source;
-                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                }
+                // Whole pixels, and the colour replaces what is there
+                // instead of blending with it. Zoomed, every window pixel
+                // that shows a hidden pixel is covered (see `view`).
+                fill_pixels(pixmap, view, (r.x0, r.y0, r.x1, r.y1), r.rgb);
             }
         }
         Annotation::Spotlight { .. } => {
@@ -1027,7 +1006,7 @@ fn render_with(
                     width: 2.0,
                     ..Stroke::default()
                 };
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
             }
 
             // Perpendicular end caps (crossbars at each endpoint, like a ruler)
@@ -1046,7 +1025,7 @@ fn render_with(
                             width: 2.0,
                             ..Stroke::default()
                         };
-                        pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                        pixmap.stroke_path(&path, &paint, &stroke, ts, None);
                     }
                 }
             }
@@ -1091,13 +1070,7 @@ fn render_with(
                 );
                 pb.close();
                 if let Some(path) = pb.finish() {
-                    pixmap.fill_path(
-                        &path,
-                        &paint,
-                        tiny_skia::FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
                 }
             }
 
@@ -1124,17 +1097,50 @@ fn render_with(
                 let mut bg = Paint::default();
                 bg.set_color(crate::theme::skia(crate::theme::bg_1(), 0.85));
                 bg.anti_alias = false;
-                pixmap.fill_rect(pill, &bg, Transform::identity(), None);
+                pixmap.fill_rect(pill, &bg, ts, None);
             }
 
             // Draw text
-            render_text_annotation(
+            render_text_viewed(
                 pixmap,
+                view,
                 &Point::new(pill_x + 4.0, pill_y + 2.0),
                 &label,
                 &crate::theme::gcolor(crate::theme::text_normal(), 1.0),
                 font_size,
             );
+        }
+    }
+}
+
+/// Set every window pixel that shows anything of image pixels `x0..x1` by
+/// `y0..y1` (far edges exclusive, see `View::covering`) to the opaque
+/// colour `rgb`, replacing what is there. A Redact box and a Pixelate cell
+/// are drawn this way, so at any zoom nothing under them shows through,
+/// not even averaged into a neighbour, and a box narrower than a window
+/// pixel still shows. At 1:1 (an export) that is exactly the box.
+fn fill_pixels(
+    pixmap: &mut Pixmap,
+    view: View,
+    (x0, y0, x1, y1): (i64, i64, i64, i64),
+    rgb: [u8; 3],
+) {
+    let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
+    let (wx0, wy0, wx1, wy1) = view.covering(x0, y0, x1, y1);
+    let (wx0, wx1) = (wx0.clamp(0, pw) as usize, wx1.clamp(0, pw) as usize);
+    let (wy0, wy1) = (wy0.clamp(0, ph) as usize, wy1.clamp(0, ph) as usize);
+    if wx1 <= wx0 || wy1 <= wy0 {
+        return;
+    }
+    let stride = pw as usize * 4;
+    let pixel = [rgb[0], rgb[1], rgb[2], 255];
+    let data = pixmap.data_mut();
+    for y in wy0..wy1 {
+        for px in data[y * stride + wx0 * 4..y * stride + wx1 * 4]
+            .as_chunks_mut::<4>()
+            .0
+        {
+            *px = pixel;
         }
     }
 }
@@ -1180,10 +1186,26 @@ pub fn render_text_annotation(
     color: &Color,
     font_size: f32,
 ) {
+    render_text_viewed(pixmap, View::IDENTITY, position, text, color, font_size);
+}
+
+/// `render_text_annotation` for text at an image position, seen through
+/// `view`: each line where the view puts it, at the size the view makes
+/// it. The glyphs are drawn at that size, not drawn small and enlarged, so
+/// zoomed in they stay sharp.
+fn render_text_viewed(
+    pixmap: &mut Pixmap,
+    view: View,
+    position: &Point,
+    text: &str,
+    color: &Color,
+    font_size: f32,
+) {
     let line_height = text_line_height(font_size);
+    let size = font_size * view.zoom;
     for (i, line) in text.split('\n').enumerate() {
-        let top = Point::new(position.x, position.y + i as f32 * line_height);
-        render_text_line(pixmap, &top, line, color, font_size);
+        let top = view.to_window(Point::new(position.x, position.y + i as f32 * line_height));
+        render_text_line(pixmap, &top, line, color, size);
     }
 }
 
@@ -1197,6 +1219,12 @@ fn render_text_line(
 ) {
     let pw = pixmap.width() as i32;
     let ph = pixmap.height() as i32;
+    // Not a glyph of a line this far above or below lands in the pixmap
+    // (zoomed in, most of a long text is off the window).
+    let off = position.y - font_size > ph as f32 || position.y + font_size * 2.0 < 0.0;
+    if font_size.is_nan() || font_size <= 0.0 || off {
+        return;
+    }
 
     let sr = (color.r * 255.0 + 0.5) as u8;
     let sg = (color.g * 255.0 + 0.5) as u8;
@@ -1211,6 +1239,16 @@ fn render_text_line(
     let pixels = pixmap.data_mut();
 
     for ch in text.chars() {
+        // A glyph wholly off the pixmap isn't rasterized: zoomed in, one
+        // can be hundreds of pixels across.
+        let m = crate::font::metrics(ch, font_size);
+        let left = cursor_x.round() as i32 + m.xmin;
+        let top = baseline_y.round() as i32 - m.height as i32 - m.ymin;
+        let (right, bottom) = (left + m.width as i32, top + m.height as i32);
+        if right < -1 || bottom < -1 || left > pw + 1 || top > ph + 1 {
+            cursor_x += m.advance_width;
+            continue;
+        }
         let (metrics, bitmap) = crate::font::rasterize(ch, font_size);
         if metrics.width == 0 || metrics.height == 0 {
             cursor_x += metrics.advance_width;

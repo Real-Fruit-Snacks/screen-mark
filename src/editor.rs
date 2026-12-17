@@ -1,103 +1,103 @@
 //! Marking up an image that is already there (a file, the clipboard, a
 //! capture in History) instead of a new capture.
 //!
-//! The image goes in the middle of a plain backdrop the size of the screen,
-//! and the overlay opens on that with the image selected (see
-//! `OverlayState::canvas`). Everything else is the capture overlay as it
-//! is: the same tools, keys and toolbar, and copy, save, pin and the rest
-//! use the selection, so cropping is shrinking the selection.
+//! The overlay opens on the image itself, at its own size, with all of it
+//! selected (see `OverlayState::canvas`), and shows it through a view that
+//! fits it to the screen (see `view`): Ctrl+wheel zooms, Space+drag or the
+//! middle button moves it about, and copy, save, pin and the rest get the
+//! image at its own size. Everything else is the capture overlay as it is:
+//! the same tools, keys and toolbar, and cropping is shrinking the
+//! selection.
 
 use std::path::Path;
 
 use crate::history::Editable;
 use crate::overlay::selection::Selection;
+use crate::state::OverlayState;
 use crate::tools::Annotation;
+use crate::view::View;
 
 /// An image laid out for the overlay.
 #[derive(Debug, Clone)]
 pub struct Layout {
-    /// The backdrop with the image on it, straight RGBA8, `width` x `height`.
+    /// The image at its own size, straight RGBA8, `width` x `height`, with
+    /// the backdrop colour showing through anything transparent.
     pub pixels: Vec<u8>,
     pub width: u32,
     pub height: u32,
-    /// Where the image is.
+    /// The whole image: what is selected when it opens.
     pub canvas: Selection,
-    /// The image's annotations, moved (and scaled) to where it is.
+    /// The image's annotations, as they are.
     pub annotations: Vec<Annotation>,
-    /// What the image was scaled by to fit: 1.0 unless it was bigger than
-    /// the screen.
-    pub scale: f32,
+    /// How it is first shown on a `screen_w` x `screen_h` screen: in the
+    /// middle, zoomed out to fit when it is bigger.
+    pub view: View,
 }
 
-/// Lay `image` out on a `screen_w` x `screen_h` backdrop of colour `rgb`.
-/// An image bigger than the screen is scaled down to fit, and so are its
-/// annotations; it is then copied and saved at that size.
-pub fn lay_out(image: &Editable, screen_w: u32, screen_h: u32, rgb: (u8, u8, u8)) -> Layout {
-    let (sw, sh) = (screen_w.max(1), screen_h.max(1));
-    let (iw, ih) = (image.width.max(1), image.height.max(1));
-    let scale = (sw as f32 / iw as f32).min(sh as f32 / ih as f32).min(1.0);
-
-    let (pixels, w, h) = if scale < 1.0 {
-        let w = ((iw as f32 * scale).floor() as u32).clamp(1, sw);
-        let h = ((ih as f32 * scale).floor() as u32).clamp(1, sh);
-        let resized = image::RgbaImage::from_raw(image.width, image.height, image.pixels.clone())
-            .map(|img| image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle));
-        match resized {
-            Some(img) => (img.into_raw(), w, h),
-            None => (vec![0; (w * h * 4) as usize], w, h),
+/// Lay `image` out for a `screen_w` x `screen_h` overlay with a backdrop of
+/// colour `rgb`. The image keeps its size; one bigger than the screen is
+/// shown zoomed out, and copied and saved at its own size all the same.
+pub fn lay_out(image: Editable, screen_w: u32, screen_h: u32, rgb: (u8, u8, u8)) -> Layout {
+    let (width, height) = (image.width, image.height);
+    let mut pixels = image.pixels;
+    pixels.resize(width as usize * height as usize * 4, 0);
+    // Transparent parts of the image show the backdrop through them, as
+    // they would on screen, and as they are copied and saved: the overlay
+    // draws opaque pixels only.
+    for px in pixels.as_chunks_mut::<4>().0 {
+        let a = px[3] as u32;
+        if a == 255 {
+            continue;
         }
-    } else {
-        (image.pixels.clone(), image.width, image.height)
-    };
-
-    let x0 = (sw - w) / 2;
-    let y0 = (sh - h) / 2;
-    let mut out = Vec::with_capacity(sw as usize * sh as usize * 4);
-    for _ in 0..sw as usize * sh as usize {
-        out.extend_from_slice(&[rgb.0, rgb.1, rgb.2, 255]);
-    }
-    for row in 0..h as usize {
-        let src = row * w as usize * 4;
-        let Some(line) = pixels.get(src..src + w as usize * 4) else {
-            break;
-        };
-        let dst = ((y0 as usize + row) * sw as usize + x0 as usize) * 4;
-        // Transparent parts of the image show the backdrop through them,
-        // as they would on screen.
-        let (dst_px, _) = out[dst..dst + w as usize * 4].as_chunks_mut::<4>();
-        let (src_px, _) = line.as_chunks::<4>();
-        for (d, s) in dst_px.iter_mut().zip(src_px) {
-            let a = s[3] as u32;
-            for c in 0..3 {
-                d[c] = ((s[c] as u32 * a + d[c] as u32 * (255 - a)) / 255) as u8;
-            }
-            d[3] = 255;
+        for (c, under) in px[..3].iter_mut().zip([rgb.0, rgb.1, rgb.2]) {
+            *c = ((*c as u32 * a + under as u32 * (255 - a)) / 255) as u8;
         }
+        px[3] = 255;
     }
-
-    let annotations = image
-        .annotations
-        .iter()
-        .map(|a| {
-            let mut a = a.clone();
-            crate::tools::scale_annotation(&mut a, scale);
-            crate::tools::move_annotation(&mut a, x0 as f32, y0 as f32);
-            a
-        })
-        .collect();
     Layout {
-        pixels: out,
-        width: sw,
-        height: sh,
+        pixels,
+        width,
+        height,
         canvas: Selection {
-            x: x0 as f32,
-            y: y0 as f32,
-            width: w as f32,
-            height: h as f32,
+            x: 0.0,
+            y: 0.0,
+            width: width as f32,
+            height: height as f32,
         },
-        annotations,
-        scale,
+        annotations: image.annotations,
+        view: View::fit((width, height), (screen_w.max(1), screen_h.max(1))),
     }
+}
+
+/// The overlay for marking up `image` in a `screen_w` x `screen_h` window:
+/// the image at its own size, all of it selected, shown to fit. The caller
+/// places the window (`screenshot.x_offset` and `y_offset`).
+pub fn open(
+    image: Editable,
+    screen_w: u32,
+    screen_h: u32,
+    rgb: (u8, u8, u8),
+    config: &crate::config::Config,
+) -> OverlayState {
+    let layout = lay_out(image, screen_w, screen_h, rgb);
+    let shot = crate::capture::CapturedScreen {
+        pixels: layout.pixels,
+        width: layout.width,
+        height: layout.height,
+        x_offset: 0,
+        y_offset: 0,
+        scale_factor: 1.0,
+    };
+    let mut overlay = OverlayState::new(shot, config);
+    overlay.window = (screen_w.max(1), screen_h.max(1));
+    overlay.view = layout.view;
+    overlay.backdrop = rgb;
+    overlay.canvas = Some(layout.canvas);
+    overlay.selection = Some(layout.canvas);
+    overlay.annotations = layout.annotations;
+    overlay.sync_step_counter();
+    overlay.finish_on_release = false;
+    overlay
 }
 
 /// The largest image screen-mark opens, in pixels (about 16k x 16k).

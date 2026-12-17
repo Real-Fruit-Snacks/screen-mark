@@ -886,7 +886,9 @@ impl App {
     /// Open the overlay window over the area `overlay` covers.
     fn show_overlay(&mut self, event_loop: &ActiveEventLoop, overlay: OverlayState) {
         let screenshot = &overlay.screenshot;
-        let (w, h) = (screenshot.width, screenshot.height);
+        // A capture fills the window; an image being marked up is shown
+        // in it at whatever size the view gives it.
+        let (w, h) = overlay.window;
         let attrs = WindowAttributes::default()
             .with_position(winit::dpi::PhysicalPosition::new(
                 screenshot.x_offset,
@@ -1013,39 +1015,22 @@ impl App {
         let area = monitor
             .map(|m| m.area)
             .unwrap_or(display::Rect::new(0, 0, 1280, 800));
-        let layout =
-            screen_mark::editor::lay_out(&image, area.w, area.h, screen_mark::theme::bg_2());
-        tracing::info!(
-            "Marking up a {}x{} image with {} annotations (shown at {:.0}%)",
-            image.width,
-            image.height,
-            image.annotations.len(),
-            layout.scale * 100.0
+        let (width, height, marks) = (image.width, image.height, image.annotations.len());
+        let mut overlay = screen_mark::editor::open(
+            image,
+            area.w,
+            area.h,
+            screen_mark::theme::bg_2(),
+            &self.config,
         );
-        let shot = capture::CapturedScreen {
-            pixels: layout.pixels,
-            width: layout.width,
-            height: layout.height,
-            x_offset: area.x,
-            y_offset: area.y,
-            scale_factor: 1.0,
-        };
-        let mut overlay = OverlayState::new(shot, &self.config);
-        overlay.canvas = Some(layout.canvas);
-        overlay.selection = Some(layout.canvas);
-        overlay.annotations = layout.annotations;
-        overlay.sync_step_counter();
-        overlay.finish_on_release = false;
+        tracing::info!(
+            "Marking up a {width}x{height} image with {marks} annotations (shown at {}%)",
+            overlay.view.percent()
+        );
+        // The overlay window covers the monitor.
+        overlay.screenshot.x_offset = area.x;
+        overlay.screenshot.y_offset = area.y;
         overlay.source_name = name;
-        if layout.scale < 1.0 {
-            overlay.show_toast(
-                format!(
-                    "Shown at {:.0}% to fit the screen, and copied and saved at that size",
-                    layout.scale * 100.0
-                ),
-                5000,
-            );
-        }
         self.show_overlay(event_loop, overlay);
     }
 
@@ -1503,13 +1488,9 @@ impl App {
                     );
                 }
 
-                // Position the pin where the selection is on screen, accounting
-                // for the virtual-desktop offset of the captured area (the
-                // selection is in screenshot coordinates, which can start at a
-                // negative virtual-desktop position on multi-monitor setups).
-                if let Some(ref sel) = overlay.selection {
-                    let screen_x = sel.x as i32 + overlay.screenshot.x_offset;
-                    let screen_y = sel.y as i32 + overlay.screenshot.y_offset;
+                // Position the pin where the selection is on screen (see
+                // `pin_position`).
+                if let Some((screen_x, screen_y)) = overlay.pin_position() {
                     if let Some(pin) =
                         PinnedWindow::create(event_loop, &pixels, w, h, screen_x, screen_y)
                     {
@@ -1759,7 +1740,7 @@ impl App {
             window.set_ime_allowed(typing);
             self.ime_on = typing;
         }
-        if let Some((x, y, height)) = overlay.text_caret_rect() {
+        if let Some((x, y, height)) = overlay.text_caret_on_window() {
             // Where the input method puts its candidate list.
             window.set_ime_cursor_area(
                 winit::dpi::PhysicalPosition::new(x as i32, y as i32),
@@ -2193,6 +2174,18 @@ impl ApplicationHandler for App {
                 );
                 overlay.on_key(&input, &self.keymap)
             }
+            // Letting go of Space ends moving the image with a drag.
+            WindowEvent::KeyboardInput { event, .. } => {
+                let input = KeyInput::from_winit(
+                    &event.logical_key,
+                    &event.physical_key,
+                    keys::mods_from_winit(self.modifiers),
+                );
+                overlay.on_key_up(&input)
+            }
+            // A key or button let go of in another window never comes back
+            // up here.
+            WindowEvent::Focused(false) => overlay.on_focus_lost(),
             // Text from an input method (IME), while a text annotation is
             // being typed: what is being composed, then the final text.
             WindowEvent::Ime(Ime::Preedit(text, _)) => overlay.set_preedit(&text),
@@ -2215,6 +2208,17 @@ impl ApplicationHandler for App {
                 button: WinitMouseButton::Right,
                 ..
             } => overlay.on_right_click(),
+            // Marking up an image, a middle-button drag moves it about.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: WinitMouseButton::Middle,
+                ..
+            } => overlay.on_middle_down(),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: WinitMouseButton::Middle,
+                ..
+            } => overlay.on_middle_up(),
             WindowEvent::MouseWheel { delta, .. } => overlay.on_scroll(match delta {
                 MouseScrollDelta::LineDelta(_, y) => y,
                 MouseScrollDelta::PixelDelta(pos) => pos.y as f32 / 20.0,

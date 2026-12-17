@@ -47,6 +47,8 @@ action_default!(a_save, "Ctrl+S");
 action_default!(a_undo, "Ctrl+Z");
 action_default!(a_redo, "Ctrl+Shift+Z");
 action_default!(a_select_all, "Ctrl+A");
+action_default!(a_zoom_fit, "Ctrl+0");
+action_default!(a_zoom_100, "Ctrl+1");
 action_default!(a_style, "d");
 
 fn d_shape_style() -> String {
@@ -204,6 +206,12 @@ pub struct KeysConfig {
     /// Run `[send] command` on the capture.
     #[serde(default)]
     pub send: String,
+    /// Marking up an image: show the whole of it.
+    #[serde(default = "a_zoom_fit")]
+    pub zoom_fit: String,
+    /// Marking up an image: one image pixel to a screen pixel.
+    #[serde(default = "a_zoom_100")]
+    pub zoom_100: String,
     /// Switch the shape style: outline, dashed, filled.
     #[serde(default = "a_style")]
     pub style: String,
@@ -221,6 +229,8 @@ impl Default for KeysConfig {
             ocr: String::new(),
             upload: String::new(),
             send: String::new(),
+            zoom_fit: a_zoom_fit(),
+            zoom_100: a_zoom_100(),
             style: a_style(),
         }
     }
@@ -572,7 +582,7 @@ impl Config {
                 }
                 cfg
             }
-            Ok(contents) => match toml::from_str::<Config>(&contents) {
+            Ok(contents) => match Self::parse(&contents) {
                 Ok(cfg) => cfg,
                 Err(e) => {
                     // The file is left untouched so the user can fix it.
@@ -592,6 +602,31 @@ impl Config {
                 Self::default()
             }
         }
+    }
+
+    /// Read config.toml's text. A key binding added in a later version
+    /// takes its default, unless the file already uses those keys for
+    /// something else: then the new one starts unbound, and what was set
+    /// before keeps working.
+    pub fn parse(contents: &str) -> Result<Self, toml::de::Error> {
+        let mut cfg: Config = toml::from_str(contents)?;
+        let written: toml::Table = toml::from_str(contents)?;
+        let keys = written.get("keys").and_then(|k| k.as_table());
+        for (id, name) in [(KeyId::ZoomFit, "zoom_fit"), (KeyId::Zoom100, "zoom_100")] {
+            if keys.is_some_and(|k| k.contains_key(name)) {
+                continue;
+            }
+            let taken = cfg
+                .key_report()
+                .conflicts
+                .iter()
+                .any(|(a, b, _)| *a == id || *b == id);
+            if taken {
+                tracing::info!("{name} left unbound: its default is already in use");
+                cfg.set_binding(id, String::new());
+            }
+        }
+        Ok(cfg)
     }
 
     /// Write current config to disk as TOML.
@@ -704,6 +739,8 @@ impl Config {
             KeyId::Ocr => self.keys.ocr.clone(),
             KeyId::Upload => self.keys.upload.clone(),
             KeyId::Send => self.keys.send.clone(),
+            KeyId::ZoomFit => self.keys.zoom_fit.clone(),
+            KeyId::Zoom100 => self.keys.zoom_100.clone(),
             KeyId::Style => self.keys.style.clone(),
             KeyId::Tool(i) => self
                 .shortcuts
@@ -729,6 +766,8 @@ impl Config {
             KeyId::Ocr => self.keys.ocr = value,
             KeyId::Upload => self.keys.upload = value,
             KeyId::Send => self.keys.send = value,
+            KeyId::ZoomFit => self.keys.zoom_fit = value,
+            KeyId::Zoom100 => self.keys.zoom_100 = value,
             KeyId::Style => self.keys.style = value,
             KeyId::Tool(i) => self.shortcuts.set_by_index(i, value),
         }

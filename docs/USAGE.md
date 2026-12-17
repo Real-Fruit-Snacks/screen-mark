@@ -22,7 +22,7 @@ Complete CLI commands, annotation tools, workflow details, updater verification,
 
 The one-press screenshot saves to `Pictures\screen-mark` (or the folder you pick in Settings › Capture) under a timestamped name that never overwrites, then puts the same image on the clipboard. `Shift+PrintScreen` does the same for the area of the last region you captured, so a window or a chart you capture every day is one key; screen-mark remembers that area across restarts. A small popup in the corner says what happened; click it to open the folder with the file selected. Settings › Capture can switch the popup to system notifications or turn it off; errors always show.
 
-In the overlay: drag for a region, click for a window, `Escape` cancels. `Enter` or `Ctrl+C` copies the selection with annotations, `Ctrl+S` saves, `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo, scroll wheel changes tool size. From the toolbar: pin the capture as an always-on-top window, upload it anonymously to Imgur (needs your own client ID, see [Configuration](CONFIGURATION.md)), run Windows OCR on it and copy the text, or hand it to a command of your own (see [Send](#send)). Two switches in Settings › Capture change the region flow: *Save a file every time I copy* writes a PNG alongside each copy, and *Copy as soon as a region is drawn* skips the markup toolbar so drag-and-release is the whole job.
+In the overlay: drag for a region, click for a window, `Escape` cancels. `Enter` or `Ctrl+C` copies the selection with annotations, `Ctrl+S` saves, `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo, scroll wheel changes tool size (marking up an image, `Ctrl` + wheel zooms; see [Marking Up an Existing Image](#marking-up-an-existing-image)). From the toolbar: pin the capture as an always-on-top window, upload it anonymously to Imgur (needs your own client ID, see [Configuration](CONFIGURATION.md)), run Windows OCR on it and copy the text, or hand it to a command of your own (see [Send](#send)). Two switches in Settings › Capture change the region flow: *Save a file every time I copy* writes a PNG alongside each copy, and *Copy as soon as a region is drawn* skips the markup toolbar so drag-and-release is the whole job.
 
 For pixel-exact work a magnifier follows the pointer while you place the region, and the arrow keys move the pointer one pixel at a time (ten with `Shift`). Once a region exists the arrows move it and `Ctrl`+arrows resize it; with an annotation selected they move that instead. Hold `Shift` while dragging for a square region, squares, circles, and lines at 15° steps.
 
@@ -45,7 +45,7 @@ Rectangles, circles, rounded rectangles, lines and arrows can be drawn as an out
 
 Redact is the one for passwords and addresses: Pixelate keeps an average of what is under it, Redact keeps nothing, in History too (see below). OCR reads the capture with Redact boxes applied, so it never copies text a box covers. While typing text, `Enter` finishes, the arrow keys, `Home` and `End` move the caret, and a click anywhere else finishes the text and carries on. Characters the built-in font lacks (Chinese, Japanese, Korean and so on) are drawn with a font from the system.
 
-Every key above is rebindable in Settings › Keys: click a binding, press the new combination. `Esc` cancels, `Backspace` leaves it unbound. Settings refuses a combination another binding already uses, one Windows keeps for itself (`Alt+Tab`, `Win+L`, ...), or a global hotkey another app has registered, and says which. A global hotkey with a single modifier (`Alt+S`) or a bare F-key is allowed, with a note that other apps won't see it while screen-mark runs. Pin, upload, OCR and Send start unbound and can be given keys there too.
+Every key above is rebindable in Settings › Keys: click a binding, press the new combination. `Esc` cancels, `Backspace` leaves it unbound. Settings refuses a combination another binding already uses, one Windows keeps for itself (`Alt+Tab`, `Win+L`, ...), or a global hotkey another app has registered, and says which. A global hotkey with a single modifier (`Alt+S`) or a bare F-key is allowed, with a note that other apps won't see it while screen-mark runs. Pin, upload, OCR and Send start unbound and can be given keys there too. Zoom to fit and Zoom to 100% (see [Marking Up an Existing Image](#marking-up-an-existing-image)) start on `Ctrl+0` and `Ctrl+1`, unless a config from an earlier version already uses those keys for something else; then they start unbound.
 
 Settings and History work without a mouse: `Tab` or the arrow keys move between controls, `Enter` or `Space` presses one, `Ctrl+Tab` changes tab, `Ctrl+Enter` saves. On Windows both windows are described to screen readers.
 
@@ -53,7 +53,18 @@ Dark and light modes, switched in Settings › General or with `theme` in the co
 
 ## Marking Up an Existing Image
 
-*Mark up an image...* in the tray menu opens a PNG, JPEG, WebP or BMP file in the same editor, and *Mark up the clipboard image* takes whatever image was copied last. `screen-mark edit photo.png` does the first from a terminal, and `screen-mark edit` the second. The image opens in the middle of the screen, selected; shrink the selection to crop it. Save suggests `photo (marked up).png`, so the original isn't overwritten by accident. An image bigger than the screen is shown, copied and saved at the size that fits.
+*Mark up an image...* in the tray menu opens a PNG, JPEG, WebP or BMP file in the same editor, and *Mark up the clipboard image* takes whatever image was copied last. `screen-mark edit photo.png` does the first from a terminal, and `screen-mark edit` the second. *Mark up* in History opens a capture the same way. The image opens in the middle of the screen, selected; shrink the selection to crop it. Save suggests `photo (marked up).png`, so the original isn't overwritten by accident.
+
+The image keeps its own size: one bigger than the screen is shown smaller to fit, and copied, saved, pinned, uploaded, sent and kept in History at full size all the same. To work on it close up:
+
+| Key | Action |
+|-----|--------|
+| `Ctrl` + scroll wheel | Zoom in or out, about the pointer (from 1/16 to 16 times) |
+| `Space` + drag, or middle-button drag | Move the image about |
+| `Ctrl+0` | Zoom to fit: the whole image, as it opened |
+| `Ctrl+1` | Zoom to 100%: one image pixel to a screen pixel |
+
+The scroll wheel without `Ctrl` still changes the tool size, and while text is being typed `Space` types a space. Marks, the selection and the arrow keys work in the image's own pixels at any zoom: an arrow key moves a mark or the selection one image pixel, and the selection's size, the magnifier and the measurement tool give image pixels. `Ctrl+0` and `Ctrl+1` can be rebound in Settings › Keys. A capture of the screen is always shown as it is, so none of this applies there.
 
 ## Whole Web Pages
 

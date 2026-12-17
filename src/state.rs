@@ -23,11 +23,37 @@ pub enum AppState {
     Capturing(Box<OverlayState>),
 }
 
+/// What is moving the image about in the editor: the left button with
+/// Space held, or the middle button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pan {
+    Left,
+    Middle,
+}
+
 pub struct OverlayState {
-    /// The capture. It is the only copy the overlay keeps: the renderer
-    /// reads it for the background (dimming as it goes), the tools for the
-    /// pixels they work on, and the export for the result.
+    /// The capture, or the image being marked up, at its own size. It is
+    /// the only copy the overlay keeps: the renderer reads it for the
+    /// background (dimming as it goes), the tools for the pixels they work
+    /// on, and the export for the result. The selection and the
+    /// annotations are in its pixels.
     pub screenshot: CapturedScreen,
+    /// The overlay window's size, which is the frame's. A capture fills
+    /// it; an image being marked up may be larger or smaller.
+    pub window: (u32, u32),
+    /// Where the image is in the window: the identity for a capture, which
+    /// is always shown 1:1 over the screen it froze. The editor zooms and
+    /// pans it (see `view`).
+    pub view: crate::view::View,
+    /// The colour around the image when it doesn't fill the window.
+    pub backdrop: (u8, u8, u8),
+    /// Space is held: a left-button drag moves the image instead.
+    pub space_held: bool,
+    /// The image is being moved about, by this button.
+    pub panning: Option<Pan>,
+    /// Ctrl+wheel turned less than one notch so far (a touchpad sends
+    /// small amounts).
+    pub zoom_wheel: f32,
     pub selection: Option<Selection>,
     pub annotations: Vec<Annotation>,
     pub undo_stack: Vec<UndoAction>,
@@ -100,8 +126,8 @@ pub struct OverlayState {
     pub nudging: Option<(usize, usize)>,
     /// How new rectangles, circles, lines and arrows are drawn.
     pub shape_style: ShapeStyle,
-    /// Marking up an image instead of a capture: where the image is in the
-    /// overlay. The selection stays inside it, so shrinking it crops.
+    /// Marking up an image instead of a capture: the whole image. The
+    /// selection stays inside it, so shrinking it crops.
     pub canvas: Option<Selection>,
     /// The name of the image being marked up, for the save dialog.
     pub source_name: Option<String>,
@@ -154,7 +180,13 @@ impl OverlayState {
         }
 
         Self {
+            window: (screenshot.width, screenshot.height),
             screenshot,
+            view: crate::view::View::IDENTITY,
+            backdrop: crate::theme::bg_2(),
+            space_held: false,
+            panning: None,
+            zoom_wheel: 0.0,
             selection: None,
             annotations: Vec::new(),
             undo_stack: Vec::new(),
