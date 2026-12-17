@@ -461,3 +461,52 @@ fn a_large_image_cropped_while_zoomed_keeps_nothing_under_the_box_either() {
     assert!(Some((a, w, h)) == two.flattened_selection());
     assert!(one.redacted_selection() == two.redacted_selection());
 }
+
+#[test]
+fn saved_files_their_history_copies_and_pins_keep_nothing_under_a_redact_box() {
+    use screen_mark::export::write_image;
+    use screen_mark::history::save_to_history_from_file;
+    let home = scratch("saved-home");
+    std::env::set_var("SCREEN_MARK_HOME", &home);
+    let (one, two) = (overlay(25), overlay(26));
+    let (a, w, h) = one.flattened_selection().unwrap();
+    let (b, _, _) = two.flattened_selection().unwrap();
+    let (dir_a, dir_b) = (scratch("saved-a"), scratch("saved-b"));
+    for ext in ["png", "jpg", "webp", "bmp"] {
+        let (file_a, file_b) = (
+            dir_a.join(format!("shot.{ext}")),
+            dir_b.join(format!("shot.{ext}")),
+        );
+        write_image(&file_a, &a, w, h, None).unwrap();
+        write_image(&file_b, &b, w, h, None).unwrap();
+        assert_eq!(
+            std::fs::read(&file_a).unwrap(),
+            std::fs::read(&file_b).unwrap(),
+            "the saved {ext}"
+        );
+        // History's copy: the file's bytes for a PNG, encoded from the
+        // pixels for the rest.
+        let kept_a = save_to_history_from_file(&file_a, &a, w, h).unwrap();
+        let kept_b = save_to_history_from_file(&file_b, &b, w, h).unwrap();
+        assert_eq!(
+            std::fs::read(&kept_a).unwrap(),
+            std::fs::read(&kept_b).unwrap(),
+            "History's copy of the {ext}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    // A pin, fit to a screen smaller than the capture, at every zoom.
+    let monitor = screen_mark::display::Monitor {
+        area: screen_mark::display::Rect::new(0, 0, 50, 30),
+        work: screen_mark::display::Rect::new(0, 0, 50, 30),
+    };
+    let mut view = screen_mark::pin::PinView::open(w, h, &monitor);
+    for _ in 0..4 {
+        assert_eq!(view.render(&a, (1, 2, 3)), view.render(&b, (1, 2, 3)));
+        view.zoom_by(0.8, (5.0, 5.0));
+    }
+    std::env::remove_var("SCREEN_MARK_HOME");
+    for d in [home, dir_a, dir_b] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
