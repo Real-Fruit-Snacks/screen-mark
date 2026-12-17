@@ -63,17 +63,22 @@ fn ensure_dir() -> Result<PathBuf, String> {
 /// Save a capture to history. Filename: timestamp-based (e.g., "1711234567.png")
 pub fn save_to_history(pixels: &[u8], width: u32, height: u32) -> Result<PathBuf, String> {
     let dir = ensure_dir()?;
-
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let filename = format!("{}.png", timestamp);
-    let path = dir.join(&filename);
-
-    let img =
-        image::RgbaImage::from_raw(width, height, pixels.to_vec()).ok_or("Invalid image data")?;
-    img.save(&path).map_err(|e| e.to_string())?;
+    let path = dir.join(new_name());
+    let expected = width as usize * height as usize * 4;
+    if width == 0 || height == 0 || pixels.len() < expected {
+        return Err("Invalid image data".into());
+    }
+    if let Err(e) = image::save_buffer_with_format(
+        &path,
+        &pixels[..expected],
+        width,
+        height,
+        image::ExtendedColorType::Rgba8,
+        image::ImageFormat::Png,
+    ) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
 
     // Prune old entries (keep only MAX_HISTORY most recent)
     prune_history(&dir);
@@ -81,21 +86,44 @@ pub fn save_to_history(pixels: &[u8], width: u32, height: u32) -> Result<PathBuf
     Ok(path)
 }
 
-/// Copy an already-saved file into history (avoids re-encoding).
-pub fn save_to_history_from_file(source: &std::path::Path) -> Result<PathBuf, String> {
+/// Keep a capture that was just saved to `source` in history. A PNG is
+/// copied as it was saved, without encoding it again; any other format is
+/// encoded as a PNG from `pixels` (RGBA8, `width` x `height`), so History
+/// holds a picture it can open, without JPEG's artefacts.
+pub fn save_to_history_from_file(
+    source: &std::path::Path,
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<PathBuf, String> {
+    if !is_png(source) {
+        return save_to_history(pixels, width, height);
+    }
     let dir = ensure_dir()?;
-
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let filename = format!("{}.png", timestamp);
-    let path = dir.join(&filename);
-
+    let path = dir.join(new_name());
     std::fs::copy(source, &path).map_err(|e| format!("Failed to copy to history: {e}"))?;
 
     prune_history(&dir);
     Ok(path)
+}
+
+/// A new history file's name: the time in milliseconds.
+fn new_name() -> String {
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    format!("{timestamp}.png")
+}
+
+/// Whether the file at `path` starts like a PNG, whatever its name says.
+fn is_png(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 8];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && head == *b"\x89PNG\r\n\x1a\n"
 }
 
 /// Get list of history entries sorted newest first
@@ -337,9 +365,8 @@ pub fn load_editable(png: &Path) -> Result<Editable, String> {
         Ok(None) => {}
         Err(e) => tracing::warn!("Ignoring the markup of {}: {e}", png.display()),
     }
-    let image = image::open(png)
-        .map_err(|e| format!("Couldn't open {}: {e}", png.display()))?
-        .to_rgba8();
+    let image =
+        crate::budget::open(png).map_err(|e| format!("Couldn't open {}: {e}", png.display()))?;
     let (width, height) = image.dimensions();
     Ok(Editable {
         pixels: image.into_raw(),
@@ -366,9 +393,7 @@ fn read_markup(png: &Path) -> Result<Option<Editable>, String> {
     let png_bytes = base64::engine::general_purpose::STANDARD
         .decode(file.image)
         .map_err(|e| e.to_string())?;
-    let image = image::load_from_memory(&png_bytes)
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
+    let image = crate::budget::decode_bytes(&png_bytes).map_err(|e| e.to_string())?;
     let (width, height) = image.dimensions();
     if (width, height) != (file.width, file.height) {
         return Err("the markup's image is the wrong size".into());

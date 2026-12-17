@@ -168,7 +168,7 @@ fn a_signed_png_verifies_and_names_the_key_that_signed_it() {
     let (w, h) = (24, 16);
     let pixels = noise(2, w, h);
     let path = dir.join("shot.png");
-    let signed = write_image(&path, pixels.clone(), w, h, Some(&marked_request(w, h))).unwrap();
+    let signed = write_image(&path, &pixels, w, h, Some(&marked_request(w, h))).unwrap();
     assert_eq!(signed, Signed::Signed);
     // The pixels are exactly the ones given, transparent ones included.
     assert_eq!(decoded(&path).0, pixels);
@@ -210,7 +210,7 @@ fn webp_and_bmp_carry_their_signature_in_a_file_beside_them() {
     let pixels = noise(3, w, h);
     for name in ["shot.webp", "shot.bmp"] {
         let path = dir.join(name);
-        let signed = write_image(&path, pixels.clone(), w, h, Some(&marked_request(w, h))).unwrap();
+        let signed = write_image(&path, &pixels, w, h, Some(&marked_request(w, h))).unwrap();
         assert_eq!(signed, Signed::Signed, "{name}");
         let beside = signing::sidecar_path(&path);
         assert_eq!(
@@ -236,7 +236,7 @@ fn jpeg_saves_unsigned_and_says_so() {
     let dir = scratch("jpeg");
     let (w, h) = (16, 16);
     let path = dir.join("shot.jpg");
-    let signed = write_image(&path, opaque(4, w, h), w, h, Some(&marked_request(w, h))).unwrap();
+    let signed = write_image(&path, &opaque(4, w, h), w, h, Some(&marked_request(w, h))).unwrap();
     assert_eq!(signed, Signed::Unsigned(signing::JPEG_UNSIGNED.to_string()));
     assert!(path.is_file(), "the JPEG is still saved");
     assert!(!signing::sidecar_path(&path).exists());
@@ -254,7 +254,7 @@ fn nothing_is_signed_unless_the_caller_asks() {
     let pixels = opaque(5, w, h);
     let png = dir.join("shot.png");
     assert_eq!(
-        write_image(&png, pixels.clone(), w, h, None).unwrap(),
+        write_image(&png, &pixels, w, h, None).unwrap(),
         Signed::NotAsked
     );
     assert!(matches!(verify(&png), Verdict::Unsigned(_)));
@@ -273,9 +273,9 @@ fn an_unsigned_save_over_a_signed_webp_removes_the_old_signature() {
     let dir = scratch("stale");
     let (w, h) = (8, 8);
     let path = dir.join("shot.webp");
-    write_image(&path, opaque(6, w, h), w, h, Some(&marked_request(w, h))).unwrap();
+    write_image(&path, &opaque(6, w, h), w, h, Some(&marked_request(w, h))).unwrap();
     assert!(signing::sidecar_path(&path).is_file());
-    write_image(&path, opaque(7, w, h), w, h, None).unwrap();
+    write_image(&path, &opaque(7, w, h), w, h, None).unwrap();
     assert!(!signing::sidecar_path(&path).exists());
     assert!(matches!(verify(&path), Verdict::Unsigned(_)));
     let _ = std::fs::remove_dir_all(&dir);
@@ -333,7 +333,7 @@ fn signed_png(dir: &Path, name: &str) -> (PathBuf, Vec<u8>, u32, u32) {
     let (w, h) = (24, 16);
     let pixels = noise(9, w, h);
     let path = dir.join(name);
-    write_image(&path, pixels.clone(), w, h, Some(&marked_request(w, h))).unwrap();
+    write_image(&path, &pixels, w, h, Some(&marked_request(w, h))).unwrap();
     assert!(matches!(verify(&path), Verdict::Valid { .. }));
     (path, pixels, w, h)
 }
@@ -355,7 +355,7 @@ fn edited_pixels_break_the_signature() {
 
     // A WebP edited behind its signature's back.
     let webp = dir.join("shot.webp");
-    write_image(&webp, pixels.clone(), w, h, Some(&marked_request(w, h))).unwrap();
+    write_image(&webp, &pixels, w, h, Some(&marked_request(w, h))).unwrap();
     pixels[4 * 51] ^= 1;
     image::RgbaImage::from_raw(w, h, pixels)
         .unwrap()
@@ -563,7 +563,7 @@ fn save_signed(o: &OverlayState, path: &Path) -> Request {
     let (pixels, w, h) = o.flattened_selection().unwrap();
     let markup = o.editable_selection();
     let request = Request::of_overlay(o, markup.as_ref()).unwrap();
-    let signed = write_image(path, pixels, w, h, Some(&request)).unwrap();
+    let signed = write_image(path, &pixels, w, h, Some(&request)).unwrap();
     assert_eq!(signed, Signed::Signed);
     request
 }
@@ -672,7 +672,7 @@ fn history_save_as_signs_only_the_pixels_and_says_the_marks_were_not_recorded() 
     let path = dir.join("copy.png");
     write_image(
         &path,
-        opaque(25, w, h),
+        &opaque(25, w, h),
         w,
         h,
         Some(&Request::from_history()),

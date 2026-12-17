@@ -91,3 +91,43 @@ fn prune_keeps_only_max_entries() {
         let _ = fs::remove_file(e);
     }
 }
+
+#[test]
+fn a_capture_saved_in_any_format_goes_into_history_as_a_real_png() {
+    let _lock = HISTORY_LOCK.lock().unwrap();
+    if !require_config_dir() {
+        eprintln!("Skipping: no config directory available");
+        return;
+    }
+    let (w, h) = (12u32, 9u32);
+    let pixels: Vec<u8> = (0..w * h)
+        .flat_map(|i| [(i * 17 % 256) as u8, (i * 5) as u8, 200 - i as u8, 255])
+        .collect();
+    let dir = std::env::temp_dir().join(format!("sm-history-formats-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for ext in ["png", "jpg", "webp", "bmp"] {
+        let saved = dir.join(format!("shot.{ext}"));
+        screen_mark::export::write_image(&saved, &pixels, w, h, None).unwrap();
+        let kept = screen_mark::history::save_to_history_from_file(&saved, &pixels, w, h).unwrap();
+        let bytes = fs::read(&kept).unwrap();
+        assert_eq!(
+            image::guess_format(&bytes).unwrap(),
+            image::ImageFormat::Png,
+            "{ext}: History holds a PNG"
+        );
+        // The pixels themselves, not JPEG's version of them.
+        let back = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(back.into_raw(), pixels, "{ext}");
+        // It opens to mark up again.
+        let editable = screen_mark::history::load_editable(&kept).unwrap();
+        assert_eq!((editable.width, editable.height), (w, h), "{ext}");
+        if ext == "png" {
+            // A PNG is copied as it was saved, not encoded again.
+            assert_eq!(bytes, fs::read(&saved).unwrap());
+        }
+        let _ = fs::remove_file(&kept);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

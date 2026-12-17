@@ -1,5 +1,25 @@
 //! Imgur anonymous image upload.
 
+/// The largest image Imgur takes, in bytes. Imgur's API documentation
+/// gives 10 MB for an image that isn't animated. Its help pages have also
+/// said 20 MB, and the current figure couldn't be confirmed, so this keeps
+/// the lower documented one, counted in decimal megabytes.
+pub const IMGUR_MAX_BYTES: usize = 10_000_000;
+
+/// Whether a PNG of `len` bytes is small enough for Imgur. Checked on the
+/// PNG itself, before base64 makes it a third bigger.
+pub fn check_size(len: usize) -> Result<(), String> {
+    if len <= IMGUR_MAX_BYTES {
+        return Ok(());
+    }
+    Err(format!(
+        "It is {:.1} MB as a PNG, and Imgur takes images up to {} MB. \
+         Save it instead, or select a smaller area.",
+        len as f64 / 1_000_000.0,
+        IMGUR_MAX_BYTES / 1_000_000
+    ))
+}
+
 fn imgur_client_id(config_id: &str) -> Result<String, String> {
     // Environment variable overrides config. The 1.x name still works.
     for var in ["SCREEN_MARK_IMGUR_CLIENT_ID", "HYDROSHOT_IMGUR_CLIENT_ID"] {
@@ -21,6 +41,7 @@ fn imgur_client_id(config_id: &str) -> Result<String, String> {
 }
 
 pub fn upload_to_imgur(png_data: &[u8], config_client_id: &str) -> Result<String, String> {
+    check_size(png_data.len())?;
     let base64_image = {
         use base64::Engine;
         base64::engine::general_purpose::STANDARD.encode(png_data)

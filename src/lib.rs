@@ -1,6 +1,7 @@
 pub mod access;
 pub mod actions;
 pub mod autostart;
+pub mod budget;
 pub mod capture;
 pub mod cli;
 pub mod color_picker;

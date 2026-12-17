@@ -351,3 +351,128 @@ fn the_focus_ring_is_drawn_around_the_focused_capture() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let _ = v.render().save_png(dir.join("history-focus-ring.png"));
 }
+
+// ───────────── thumbnails ─────────────
+
+/// The cell a thumbnail sits in until it is decoded.
+const CELL: (f32, f32) = (133.0, 80.0);
+
+#[test]
+fn thumbnails_are_decoded_off_the_calling_thread_and_wake_the_window() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let _home = Home::with_captures("async", 3);
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&woken);
+    let mut v = HistoryView::loading(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    // The window has its captures at once, as blank cells, and nothing
+    // changes until the event loop takes the thumbnails in.
+    assert_eq!(v.len(), 3);
+    let (_, _, w, h) = v.thumb_rect(0);
+    assert_eq!((w, h), CELL);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut redraws = 0;
+    while (0..3).any(|i| v.thumb_rect(i).2 == CELL.0) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "thumbnails never came"
+        );
+        if v.receive_thumbnails() {
+            redraws += 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(redraws >= 1);
+    for i in 0..3 {
+        let (_, _, w, h) = v.thumb_rect(i);
+        assert_eq!((w, h), (60.0, 40.0), "capture {i}");
+    }
+    assert_eq!(woken.load(Ordering::SeqCst), 3);
+    assert!(!v.receive_thumbnails(), "nothing more to take in");
+}
+
+#[test]
+fn a_capture_that_cant_be_decoded_shows_a_placeholder_and_says_so() {
+    let home = Home::with_captures("broken", 2);
+    // The newest: not a picture at all.
+    std::fs::write(
+        home.root.join("history").join("1900000000000.png"),
+        b"not a picture",
+    )
+    .unwrap();
+    let mut v = HistoryView::new();
+    v.wait_for_thumbnails();
+    assert_eq!(v.len(), 3, "it is listed, not skipped");
+    assert!(v.is_broken(0));
+    assert!(!v.is_broken(1) && !v.is_broken(2));
+    let (x, y, w, h) = v.thumb_rect(0);
+    assert_eq!((w, h), CELL);
+    let p = v.render();
+    let at = ((y as u32 + 3) * WIN_W + x as u32 + 3) as usize * 4;
+    let d = p.data();
+    assert_eq!((d[at], d[at + 1], d[at + 2]), screen_mark::theme::bg_2());
+    let labels: Vec<String> = v.snapshot().controls.into_iter().map(|c| c.label).collect();
+    assert!(labels[1].contains("which can't be shown"), "{labels:?}");
+    assert!(!labels[2].contains("can't be shown"), "{labels:?}");
+}
+
+#[test]
+fn a_very_tall_capture_shows_its_top_in_history() {
+    let home = Home::with_captures("tall", 0);
+    // 100 wide, 3,000 tall: red for the first 80 rows, blue below.
+    let tall = image::RgbaImage::from_fn(100, 3_000, |_, y| {
+        image::Rgba(if y < 80 {
+            [220, 30, 30, 255]
+        } else {
+            [30, 30, 220, 255]
+        })
+    });
+    tall.save(home.root.join("history").join("1900000000000.png"))
+        .unwrap();
+    let mut v = HistoryView::new();
+    v.wait_for_thumbnails();
+    let (x, y, w, h) = v.thumb_rect(0);
+    assert_eq!((w, h), (100.0, 80.0), "not a sliver: the top, full width");
+    let p = v.render();
+    let d = p.data();
+    for (px, py) in [(x + 2.0, y + 2.0), (x + 98.0, y + 78.0)] {
+        let at = (py as u32 * WIN_W + px as u32) as usize * 4;
+        assert!(d[at] > 200 && d[at + 2] < 50, "red at ({px}, {py})");
+    }
+}
+
+#[test]
+fn thumbnails_read_every_kind_of_png_and_2_5_1_files_named_png() {
+    use screen_mark::history_ui::thumbnail_of;
+    let home = Home::with_captures("kinds", 0);
+    let dir = home.root.join("history");
+    // 16-bit RGB, grey, grey with alpha.
+    let deep =
+        image::ImageBuffer::<image::Rgb<u16>, _>::from_pixel(40, 20, image::Rgb([65535, 0, 0]));
+    deep.save(dir.join("deep.png")).unwrap();
+    image::GrayImage::from_pixel(40, 20, image::Luma([200]))
+        .save(dir.join("grey.png"))
+        .unwrap();
+    image::GrayAlphaImage::from_pixel(40, 20, image::LumaA([100, 255]))
+        .save(dir.join("grey-alpha.png"))
+        .unwrap();
+    // 2.5.1 kept a JPEG saved from the dialog under a .png name.
+    image::RgbImage::from_pixel(40, 20, image::Rgb([0, 0, 255]))
+        .save_with_format(dir.join("jpeg.png"), image::ImageFormat::Jpeg)
+        .unwrap();
+    for (name, want) in [
+        ("deep.png", [255, 0, 0, 255]),
+        ("grey.png", [200, 200, 200, 255]),
+        ("grey-alpha.png", [100, 100, 100, 255]),
+        ("jpeg.png", [0, 0, 255, 255]),
+    ] {
+        let (pixels, w, h) = thumbnail_of(&dir.join(name)).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!((w, h), (40, 20), "{name}");
+        let px = &pixels[..4];
+        let close = px.iter().zip(want).all(|(a, b)| (*a as i32 - b).abs() <= 3);
+        assert!(close, "{name}: {px:?}");
+    }
+    assert!(thumbnail_of(&dir.join("missing.png")).is_none());
+}
