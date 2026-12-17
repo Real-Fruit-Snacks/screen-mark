@@ -295,13 +295,30 @@ fn key_repeats_and_synthetic_presses_never_send_the_capture() {
     assert_eq!(o.on_key(&enter.clone().repeated(), &km), Outcome::Nothing);
     assert_eq!(o.on_key(&enter.synthesized(), &km), Outcome::Nothing);
     let ctrl_s = KeyInput::typed("s").with(Mods::CTRL);
-    assert_eq!(o.on_key(&ctrl_s.clone().repeated(), &km), Outcome::Nothing);
     assert_eq!(o.on_key(&ctrl_s, &km), Outcome::Save);
+    assert_eq!(o.on_key(&ctrl_s.clone().repeated(), &km), Outcome::Nothing);
     // Other keys still repeat: holding Ctrl+Z undoes step after step.
     o.annotations.push(rect(150.0, 150.0, 10.0, 10.0));
     o.undo_stack.push(screen_mark::tools::UndoAction::Add(0));
     let ctrl_z = KeyInput::typed("z").with(Mods::CTRL).repeated();
     assert_eq!(o.on_key(&ctrl_z, &km), Outcome::Redraw);
+}
+
+#[test]
+fn a_press_is_a_repeat_only_for_a_key_that_went_down_in_this_overlay() {
+    // On X11 the last overlay can close before Enter comes up; the next
+    // Enter then arrives marked as a repeat. It is a new press.
+    let mut o = overlay();
+    let km = keymap();
+    let enter = KeyInput::named(Named::Enter);
+    assert_eq!(o.on_key(&enter.clone().repeated(), &km), Outcome::Copy);
+    assert_eq!(o.on_key(&enter.clone().repeated(), &km), Outcome::Nothing);
+    // Up, then down again: a new press, whatever it is marked.
+    o.on_key_up(&enter);
+    assert_eq!(o.on_key(&enter.clone().repeated(), &km), Outcome::Copy);
+    // A key held while the overlay lost the keyboard never comes up here.
+    o.on_focus_lost();
+    assert_eq!(o.on_key(&enter.repeated(), &km), Outcome::Copy);
 }
 
 #[test]
@@ -470,6 +487,9 @@ fn a_result_for_an_older_capture_is_dropped() {
 fn the_redact_key_covers_everything_found_as_one_undo_step() {
     let mut o = overlay();
     let km = keymap();
+    // X went down before the prompt and is still held.
+    o.on_key(&KeyInput::typed("x"), &km);
+    o.active_tool = ToolKind::Arrow;
     let t = Instant::now();
     ask_and_scan(&mut o, Output::Copy, Ok(vec![card(), email()]), t);
     let areas: Vec<Bounds> = o.hold.outlines.iter().map(|f| f.area).collect();
@@ -478,6 +498,7 @@ fn the_redact_key_covers_everything_found_as_one_undo_step() {
         o.on_key(&KeyInput::typed("x").repeated(), &km),
         Outcome::Nothing
     );
+    o.on_key_up(&KeyInput::typed("x"));
     assert_eq!(o.on_key(&KeyInput::typed("x"), &km), Outcome::Redraw);
     assert_eq!(o.active_tool, ToolKind::Arrow, "the key didn't pick a tool");
     assert_eq!(o.annotations.len(), 2);
