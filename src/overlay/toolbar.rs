@@ -5,7 +5,7 @@ use crate::tools::ToolKind;
 pub const TOOLBAR_HEIGHT: f32 = 40.0;
 pub const TOOLBAR_PADDING: f32 = 8.0;
 pub const BUTTON_SIZE: f32 = 32.0;
-pub const BUTTON_COUNT: usize = 27;
+pub const BUTTON_COUNT: usize = 28;
 
 /// What a toolbar button does when clicked.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,6 +20,8 @@ pub enum ButtonAction {
     Upload,
     /// Run the command set in `[send] command` on the capture.
     Send,
+    /// Start a scrolling capture of the selection.
+    Scroll,
     Pin,
     Copy,
     Save,
@@ -159,6 +161,11 @@ pub const BUTTONS: [ButtonDef; BUTTON_COUNT] = [
         tooltip: "Send (runs your command)",
     },
     ButtonDef {
+        action: ButtonAction::Scroll,
+        icon: Some("scroll"),
+        tooltip: "Scrolling capture",
+    },
+    ButtonDef {
         action: ButtonAction::Pin,
         icon: Some("pin"),
         tooltip: "Pin",
@@ -201,6 +208,7 @@ pub fn tooltips(report: &crate::keys::Report) -> Vec<String> {
                 ButtonAction::Ocr => KeyId::Ocr,
                 ButtonAction::Upload => KeyId::Upload,
                 ButtonAction::Send => KeyId::Send,
+                ButtonAction::Scroll => KeyId::Scroll,
                 ButtonAction::Pin => KeyId::Pin,
                 ButtonAction::Copy => KeyId::Copy,
                 ButtonAction::Save => KeyId::Save,

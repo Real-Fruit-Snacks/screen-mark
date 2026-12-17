@@ -21,6 +21,8 @@ pub enum Item {
     Screenshot,
     LastRegion,
     Window,
+    /// Pick an area for a scrolling capture.
+    Scroll,
     Delay(u32),
     /// Mark up an image file (asks which).
     EditFile,
@@ -47,6 +49,7 @@ pub enum TrayEvent {
 const REGION_LABEL: &str = "Capture region";
 const SCREENSHOT_LABEL: &str = "Screenshot (save + copy)";
 const LAST_REGION_LABEL: &str = "Last region again (save + copy)";
+const SCROLL_LABEL: &str = "Scrolling capture";
 /// The update item before anything is known; `set_update` changes it.
 pub const UPDATE_LABEL: &str = "Check for updates";
 
@@ -55,18 +58,23 @@ struct TrayState {
     region_item: MenuItem,
     screenshot_item: MenuItem,
     last_region_item: MenuItem,
+    /// `None` where scrolling capture isn't available (Wayland).
+    scroll_item: Option<MenuItem>,
     autostart_check: CheckMenuItem,
     update_item: MenuItem,
     _tray: tray_icon::TrayIcon,
 }
 
 impl TrayState {
-    fn set_bindings(&self, region: &str, screenshot: &str, last_region: &str) {
+    fn set_bindings(&self, region: &str, screenshot: &str, last_region: &str, scroll: &str) {
         self.region_item.set_text(with_key(REGION_LABEL, region));
         self.screenshot_item
             .set_text(with_key(SCREENSHOT_LABEL, screenshot));
         self.last_region_item
             .set_text(with_key(LAST_REGION_LABEL, last_region));
+        if let Some(item) = &self.scroll_item {
+            item.set_text(with_key(SCROLL_LABEL, scroll));
+        }
     }
     fn set_autostart(&self, on: bool) {
         self.autostart_check.set_checked(on);
@@ -105,6 +113,9 @@ fn build(
         CheckMenuItem::new("Start on login", true, crate::autostart::is_enabled(), None);
     let plain = |text: &str| MenuItem::new(text, true, None);
     let window_item = plain("Capture window");
+    let scroll_item = crate::scroll_input::availability()
+        .is_ok()
+        .then(|| plain(SCROLL_LABEL));
     let d3 = plain("Capture in 3s");
     let d5 = plain("Capture in 5s");
     let d10 = plain("Capture in 10s");
@@ -136,6 +147,9 @@ fn build(
         ids.push((item.id().clone(), kind));
     }
     ids.push((autostart_check.id().clone(), Item::Autostart));
+    if let Some(item) = &scroll_item {
+        ids.push((item.id().clone(), Item::Scroll));
+    }
 
     let sep = || PredefinedMenuItem::separator();
     let err = |e: tray_icon::menu::Error| e.to_string();
@@ -146,6 +160,9 @@ fn build(
         &window_item,
     ])
     .map_err(err)?;
+    if let Some(item) = &scroll_item {
+        menu.append(item).map_err(err)?;
+    }
     menu.append_items(&[&d3, &d5, &d10]).map_err(err)?;
     menu.append(&sep()).map_err(err)?;
     menu.append_items(&[&edit_file, &edit_clipboard])
@@ -193,6 +210,7 @@ fn build(
         region_item,
         screenshot_item,
         last_region_item,
+        scroll_item,
         autostart_check,
         update_item,
         _tray: tray,
@@ -206,21 +224,23 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    /// Show the current hotkeys next to the three hotkey capture items.
-    pub fn set_bindings(&self, region: &str, screenshot: &str, last_region: &str) {
+    /// Show the current hotkeys next to the hotkey capture items.
+    pub fn set_bindings(&self, region: &str, screenshot: &str, last_region: &str, scroll: &str) {
         #[cfg(not(target_os = "linux"))]
-        self.state.set_bindings(region, screenshot, last_region);
+        self.state
+            .set_bindings(region, screenshot, last_region, scroll);
         #[cfg(target_os = "linux")]
         {
-            let (r, s, l) = (
+            let (r, s, l, c) = (
                 region.to_string(),
                 screenshot.to_string(),
                 last_region.to_string(),
+                scroll.to_string(),
             );
             gtk::glib::idle_add_once(move || {
                 GTK_TRAY.with(|t| {
                     if let Some(t) = t.borrow().as_ref() {
-                        t.set_bindings(&r, &s, &l);
+                        t.set_bindings(&r, &s, &l, &c);
                     }
                 })
             });
