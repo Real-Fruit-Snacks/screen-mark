@@ -59,23 +59,6 @@ const STEP_SHARE: f64 = 0.5;
 /// moves.
 const MIN_FRACTION: f64 = 0.02;
 
-/// The tallest side of a stitched image, and its largest area.
-///
-/// Screen Mark has no single size budget for every image yet (planned with
-/// tall-image support); until it does, this is the one place that sets it
-/// for scrolling capture. 32,767 px is the most Tesseract reads and well
-/// under PNG's and JPEG's limits; 64 Mi pixels is 256 MiB of RGBA, which the
-/// session holds once while stitching and once more for a moment when it
-/// finishes.
-pub const MAX_SIDE: u32 = 32_767;
-pub const MAX_AREA: u64 = 64 * 1024 * 1024;
-
-/// The tallest stitched image an area `width` pixels wide may grow to.
-pub fn max_height(width: u32) -> u32 {
-    let by_area = MAX_AREA / width.max(1) as u64;
-    (MAX_SIDE as u64).min(by_area) as u32
-}
-
 /// Who scrolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -241,9 +224,11 @@ pub struct Session {
 
 impl Session {
     /// Start with a first grab of the area. Refuses an area too small to
-    /// stitch, and one taller than the size limit ([`max_height`]).
+    /// stitch, and one taller than the app's size limit
+    /// ([`budget::max_height`](crate::budget::max_height)). The stitched
+    /// image stops growing at that limit too.
     pub fn start(grabber: Box<dyn RegionGrabber>, now: Instant) -> Result<Self, SessionError> {
-        Self::start_with_limit(grabber, max_height, now)
+        Self::start_with_limit(grabber, crate::budget::max_height, now)
     }
 
     /// [`Session::start`] with another size limit: the tallest image for a

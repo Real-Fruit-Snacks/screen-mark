@@ -13,11 +13,11 @@ use screen_mark::capture::{CaptureError, CapturedScreen, RegionGrabber};
 use screen_mark::display::{Monitor, Rect};
 use screen_mark::scroll_input::{Method, ScrollError, Step as ScrollStep, StepSize};
 use screen_mark::scroll_session::{
-    frame_around, layout, max_height, summary, thousands, Command, Done, Event, Mode, Note, Scroll,
-    Session, Sources, Stop, Worker, GRAB_EVERY, IDLE_TIMEOUT, MAX_AREA, MAX_IDLE_STEPS, MAX_SIDE,
-    SETTLE_EVERY, SETTLE_LIMIT,
+    frame_around, layout, summary, thousands, Command, Done, Event, Mode, Note, Scroll, Session,
+    SessionError, Sources, Stop, Worker, GRAB_EVERY, IDLE_TIMEOUT, MAX_IDLE_STEPS, SETTLE_EVERY,
+    SETTLE_LIMIT,
 };
-use screen_mark::stitch::{Shortfall, Status, Stitched};
+use screen_mark::stitch::{Shortfall, Status, StitchError, Stitched};
 
 const W: u32 = 240;
 /// The area's height: what the grabber shows of the page.
@@ -380,16 +380,55 @@ fn reaching_the_size_limit_ends_it() {
     assert!(summary(&image, Stop::Full).contains("size limit"));
 }
 
+/// An area that never changes: every grab is the same white frame.
+struct Still(CapturedScreen);
+
+impl Still {
+    fn new(width: u32, height: u32) -> Self {
+        Still(CapturedScreen {
+            pixels: vec![255; width as usize * height as usize * 4],
+            width,
+            height,
+            x_offset: 0,
+            y_offset: 0,
+            scale_factor: 1.0,
+        })
+    }
+}
+
+impl RegionGrabber for Still {
+    fn rect(&self) -> Rect {
+        Rect::new(0, 0, self.0.width, self.0.height)
+    }
+    fn grab(&mut self) -> Result<&CapturedScreen, CaptureError> {
+        Ok(&self.0)
+    }
+}
+
 #[test]
-fn the_size_limit_is_the_smaller_of_the_side_and_the_area() {
-    assert_eq!(max_height(1), MAX_SIDE);
-    assert_eq!(max_height(0), MAX_SIDE);
-    let wide = (MAX_AREA / MAX_SIDE as u64) as u32 + 1;
-    assert_eq!(max_height(wide - 1), MAX_SIDE);
-    assert!(max_height(wide) < MAX_SIDE);
-    assert!(max_height(wide) as u64 * wide as u64 <= MAX_AREA);
-    assert_eq!(max_height(3840) as u64, MAX_AREA / 3840);
-    // A frame as tall as the limit starts; one row more doesn't.
+fn a_scrolling_capture_keeps_to_the_apps_size_budget() {
+    // An area wider than the longest side Screen Mark handles has no room
+    // for a single row, so it can't start.
+    let wide = screen_mark::budget::MAX_SIDE + 1;
+    let started = Session::start(Box::new(Still::new(wide, 120)), Instant::now());
+    assert!(
+        matches!(
+            started,
+            Err(SessionError::Stitch(StitchError::OverBudget {
+                max_height: 0,
+                ..
+            }))
+        ),
+        "{:?}",
+        started.err()
+    );
+    // One as wide as that side may start.
+    let widest = screen_mark::budget::MAX_SIDE;
+    assert!(Session::start(Box::new(Still::new(widest, 120)), Instant::now()).is_ok());
+}
+
+#[test]
+fn a_frame_as_tall_as_the_limit_starts() {
     for (limit, ok) in [(H, true), (H - 1, false)] {
         let view = Arc::new(View::default());
         let grab = PageGrab::new(Arc::new(page(W, 400, 7)), view);
