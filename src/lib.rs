@@ -26,6 +26,7 @@ pub mod pin;
 pub mod renderer;
 pub mod send;
 pub mod settings_ui;
+pub mod signing;
 pub mod state;
 pub mod theme;
 pub mod toast;

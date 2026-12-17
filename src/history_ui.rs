@@ -911,7 +911,12 @@ pub fn copy_capture(path: &std::path::Path) -> crate::toast::Spec {
 /// Ask where to save a copy of a history capture, and save it there.
 /// Returns the popup to show; `None` if the dialog was cancelled. Runs on
 /// a worker thread (the dialog blocks it).
-pub fn save_capture_as(path: &std::path::Path) -> Option<crate::toast::Spec> {
+///
+/// With `sign`, the copy is signed with only its flattened pixels known:
+/// the manifest says the marks and the crop weren't recorded. The entry's
+/// markup is never read for it; one kept before 3.0 can still hold what a
+/// Redact box hid.
+pub fn save_capture_as(path: &std::path::Path, sign: bool) -> Option<crate::toast::Spec> {
     use crate::toast::{Kind, Spec};
     let image = match image::open(path) {
         Ok(image) => image.to_rgba8(),
@@ -926,9 +931,12 @@ pub fn save_capture_as(path: &std::path::Path) -> Option<crate::toast::Spec> {
     };
     let (w, h) = image.dimensions();
     let thumb = crate::toast::make_thumb(image.as_raw(), w, h, 192, 120);
-    match crate::export::save_to_file(image.into_raw(), w, h, None, None) {
-        Ok(Some(saved)) => {
-            Some(crate::actions::describe(Some(Ok(PathBuf::from(saved))), None, w, h).thumb(thumb))
+    let request = sign.then(crate::signing::Request::from_history);
+    match crate::export::save_to_file(image.into_raw(), w, h, None, None, request.as_ref()) {
+        Ok(Some((saved, signed))) => {
+            let spec =
+                crate::actions::describe(Some(Ok(PathBuf::from(saved))), None, w, h).thumb(thumb);
+            Some(crate::actions::note_signature(spec, &signed))
         }
         Ok(None) => None,
         Err(e) => Some(crate::actions::describe(Some(Err(e)), None, w, h)),

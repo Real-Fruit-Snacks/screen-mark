@@ -35,6 +35,22 @@ pub enum Commands {
         file: Option<std::path::PathBuf>,
     },
 
+    /// Check a saved capture's signature: unsigned, signature invalid, or
+    /// valid from an unknown key or from a key you marked as known
+    Verify {
+        /// The PNG, WebP or BMP file to check
+        #[arg(required_unless_present_any = ["trust", "untrust"])]
+        file: Option<std::path::PathBuf>,
+
+        /// Mark the key with this fingerprint as known (as `verify` prints it)
+        #[arg(long, value_name = "FINGERPRINT")]
+        trust: Option<String>,
+
+        /// Stop treating the key with this fingerprint as known
+        #[arg(long, value_name = "FINGERPRINT")]
+        untrust: Option<String>,
+    },
+
     /// Install screen-mark to your system (copies to AppData, adds Start Menu shortcut and PATH)
     Install,
 

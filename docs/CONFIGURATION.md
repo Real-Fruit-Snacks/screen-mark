@@ -21,6 +21,8 @@ history_enabled = true
 theme = "dark"                # dark | light
 shape_style = "outline"       # outline | dashed | filled; D switches while marking up
 file_name = "screen-mark_{date}_{time}"  # see USAGE.md#file-names
+sign_saved_captures = false   # sign the PNG, WebP and BMP files you save; every signed file carries
+                              # this computer's public key, so they can be linked. See SIGNING.md
 
 [hotkey]                      # global; "" leaves one unbound
 region = "Ctrl+Shift+S"       # was `capture` in 2.0; that name still works
@@ -59,6 +61,10 @@ name = ""
 
 The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data, starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
 
+## Signing Key
+
+With `sign_saved_captures` on, the first signed save makes a key: `signing-key.pk8` in `%LocalAppData%\screen-mark` (Windows), `~/.local/share/screen-mark` (Linux) or `SCREEN_MARK_HOME`, readable by your account only and never in a roaming profile. Keys marked as known with `screen-mark verify --trust` are listed in `trusted-keys.txt` beside it. Move the key away to start a new one. See [SIGNING.md](SIGNING.md).
+
 ## Source Layout
 
 - `src/capture/` — one capture backend per platform (Windows, X11, Wayland portal).
@@ -66,4 +72,5 @@ The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/sha
 - `src/overlay/` — selection UI, rendering, and keyboard/mouse input (`input.rs`).
 - `src/state.rs` — annotation command stack that undo and redo replay.
 - `src/update/` — Ed25519-signed release updater.
+- `src/signing.rs` — signed captures and `screen-mark verify`; the format is in [SIGNING.md](SIGNING.md).
 - `docs/` — the [project website](https://real-fruit-snacks.github.io/screen-mark/), deployed by `pages.yml` on every push to `main` (`.gitlab-ci.yml` mirrors it for air-gapped hosting).

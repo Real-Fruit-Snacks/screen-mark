@@ -44,6 +44,9 @@ resvg = "0.44"
 # in the tree (ureq's TLS, the PNG codec); these add no packages.
 ring = "0.17"
 flate2 = "1"
+# Signed captures (src/signing.rs) put their signature in a PNG chunk, which
+# the image crate can't write. The version image uses; it adds no package.
+png = "0.18"
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
@@ -69,6 +72,8 @@ windows = { version = "0.58", features = [
     "Win32_System_Console",
     "Win32_System_Threading",
     "Win32_Security",
+    # The signing key is created readable by its owner only (src/signing.rs).
+    "Win32_Security_Authorization",
     "Win32_UI_HiDpi",
     "Win32_Globalization",
     # OCR (src/ocr.rs): the Windows.Media.Ocr engine, called in-process.

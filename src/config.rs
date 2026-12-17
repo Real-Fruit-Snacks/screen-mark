@@ -128,6 +128,11 @@ pub struct GeneralConfig {
     /// {width} {height}. See `export::file_stem`.
     #[serde(default = "d_file_name")]
     pub file_name: String,
+    /// Sign the files the user saves (PNG, WebP, BMP; see `signing`). Off
+    /// until turned on: every signed file carries the same public key, so
+    /// the files a person shares can be linked to each other.
+    #[serde(default)]
+    pub sign_saved_captures: bool,
 }
 
 impl Default for GeneralConfig {
@@ -147,6 +152,7 @@ impl Default for GeneralConfig {
             ask_where_to_save: None,
             shape_style: d_shape_style(),
             file_name: d_file_name(),
+            sign_saved_captures: false,
         }
     }
 }

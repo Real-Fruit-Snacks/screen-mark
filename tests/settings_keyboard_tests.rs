@@ -266,26 +266,38 @@ fn every_control_says_what_it_is() {
 }
 
 #[test]
-fn every_tab_fits_above_the_footer() {
+fn every_control_is_drawn_above_the_footer_once_scrolled_to() {
     let mut v = view();
     for tab in [Tab::General, Tab::Capture, Tab::Toolbar] {
         v.open_tab(tab);
         v.render();
         let footer = [Action::Save, Action::Cancel, Action::ResetAllKeys];
-        let content: Vec<_> = v
+        let content: Vec<Action> = v
             .widgets()
             .iter()
             .filter(|w| !footer.contains(&w.action))
+            .filter(|w| !matches!(w.action, Action::SwitchTab(_)))
+            .map(|w| w.action)
             .collect();
-        for w in &content {
-            let (x, y, width, height) = w.rect.expect("these tabs don't scroll");
+        for action in content {
+            // Out of view, it scrolls in when it takes the focus.
+            assert!(v.focus_action(action));
+            v.render();
+            let w = v.focused().unwrap();
+            let (x, y, width, height) = w.rect.expect("in view once focused");
             assert!(
-                y + height <= FOOTER_TOP && x + width <= WIN_W as f32,
+                y >= FOOTER_TOP - 380.0 && y + height <= FOOTER_TOP && x + width <= WIN_W as f32,
                 "{tab:?}: {:?} at {:?} runs into the footer",
                 w.label,
                 w.rect
             );
         }
+    }
+    // Only Capture needs to scroll: the others fit as they are.
+    for tab in [Tab::General, Tab::Toolbar] {
+        v.open_tab(tab);
+        v.render();
+        assert!(v.widgets().iter().all(|w| w.rect.is_some()), "{tab:?}");
     }
     // All fifteen tools are on the Toolbar tab.
     let tools = v
@@ -326,4 +338,38 @@ fn ctrl_enter_saves_from_anywhere() {
 
     assert_eq!(out, Outcome::Close { saved: true });
     assert!(saved.unwrap().contains("default_thickness = 3.5"));
+}
+
+#[test]
+fn tab_reaches_the_signing_switch_below_the_fold_and_space_turns_it_on() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    v.open_tab(Tab::Capture);
+    v.render();
+    let mut steps = 0;
+    while v.focused().map(|w| w.action) != Some(Action::ToggleSigning) {
+        tab(&mut v);
+        steps += 1;
+        assert!(steps < 40, "Tab never reached the signing switch");
+    }
+    let rect = v.focused().unwrap().rect.expect("scrolled into view");
+    assert!(rect.1 + rect.3 <= FOOTER_TOP, "above the footer: {rect:?}");
+    assert!(v.focus_visible());
+    press(&mut v, Mods::NONE, Named::Space);
+    assert!(v.config.general.sign_saved_captures);
+    // On to the footer and round to the top: the page scrolls back up.
+    tab(&mut v);
+    assert_eq!(v.focused().unwrap().action, Action::Cancel);
+    while v.focused().map(|w| w.action) != Some(Action::ScreenshotAll(false)) {
+        tab(&mut v);
+        steps += 1;
+        assert!(steps < 80, "Tab never came back round");
+    }
+    assert!(
+        v.focused().unwrap().rect.is_some(),
+        "scrolled back to the top"
+    );
+    // Page Down and Page Up scroll the tab too.
+    assert_eq!(press(&mut v, Mods::NONE, Named::PageDown), Outcome::Redraw);
+    assert_eq!(press(&mut v, Mods::NONE, Named::PageUp), Outcome::Redraw);
 }
