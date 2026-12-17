@@ -77,6 +77,11 @@ windows = { version = "0.58", features = [
     "Graphics_Imaging",
     "Media_Ocr",
     "Storage_Streams",
+    # Automatic scrolling (src/uia.rs, src/scroll_input.rs): a UI Automation
+    # client on its own COM thread, and mouse-wheel input through SendInput.
+    "Win32_System_Com",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
 # Screen readers (src/access.rs): Settings and History described to UI
@@ -85,7 +90,8 @@ accesskit = "0.25"
 accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13", features = ["randr"] }
+# xtest: mouse-wheel input for automatic scrolling (src/scroll_input.rs).
+x11rb = { version = "0.13", features = ["randr", "xtest"] }
 # Same version tray-icon/muda already pull in; used to run the tray's GTK loop.
 gtk = "0.18"
 # Wayland capture through the desktop's screenshot portal (src/capture/

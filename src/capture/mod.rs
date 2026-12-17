@@ -5,7 +5,7 @@ mod windows;
 mod x11;
 
 #[cfg(target_os = "linux")]
-mod wayland;
+pub(crate) mod wayland;
 
 /// A captured screen's pixel data and metadata.
 #[derive(Debug, Clone)]
