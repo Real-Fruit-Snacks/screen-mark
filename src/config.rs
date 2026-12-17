@@ -135,6 +135,11 @@ pub struct GeneralConfig {
     /// the files a person shares can be linked to each other.
     #[serde(default)]
     pub sign_saved_captures: bool,
+    /// Before Copy, Save, Pin, Upload or Send in the overlay, read the
+    /// capture with OCR and warn about what looks like a key, token,
+    /// password, card number or email address (see `overlay::hold`).
+    #[serde(default = "default_true")]
+    pub check_for_secrets: bool,
 }
 
 impl Default for GeneralConfig {
@@ -155,6 +160,7 @@ impl Default for GeneralConfig {
             shape_style: d_shape_style(),
             file_name: d_file_name(),
             sign_saved_captures: false,
+            check_for_secrets: true,
         }
     }
 }

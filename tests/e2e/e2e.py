@@ -167,12 +167,18 @@ def two_monitors(on):
 # ───────────── the app ─────────────
 
 class App:
-    def __init__(self, config_toml="", extra_env=None, args=()):
+    def __init__(self, config_toml="", extra_env=None, args=(), notice_given=True):
         self.root = tempfile.mkdtemp(prefix="sm-e2e-")
         self.home = os.path.join(self.root, "home")
         self.shots = os.path.join(self.root, "shots")
-        for d in ("home", "config/screen-mark", "data", "bin"):
+        for d in ("home", "config/screen-mark", "data/screen-mark", "bin"):
             os.makedirs(os.path.join(self.root, d), exist_ok=True)
+        # There's no Tesseract here, so the check for secrets would hold the
+        # first copy once to say so. The note that it was said skips that.
+        self.notice = os.path.join(self.root, "data", "screen-mark", "secret-check-notice.txt")
+        if notice_given:
+            with open(self.notice, "w") as f:
+                f.write("given\n")
         self.config_path = os.path.join(self.root, "config/screen-mark/config.toml")
         toml = config_toml.replace("{shots}", self.shots).replace("{root}", self.root)
         if "save_directory" not in toml:
@@ -809,6 +815,43 @@ def test_wayland_capture_goes_through_the_portal(app_factory):
         portal.kill()
 
 
+def test_without_tesseract_the_first_copy_says_so_once(app_factory):
+    if shutil.which("tesseract"):
+        print("  (Tesseract is installed: there is no notice to give)", flush=True)
+        return
+    app = app_factory(DEFAULT, notice_given=False).ready()
+    clear_clipboard()
+    key("ctrl+shift+s")
+    wait_for(overlays, what="overlay")
+    time.sleep(0.3)
+    drag(200, 150, 600, 450)
+    time.sleep(0.2)
+    key("Return")
+    # The copy waits while the overlay says captures can't be checked.
+    app.wait_log("Holding Copy for the check")
+    never(clipboard_png, 1.0, what="a copy before the second press")
+    assert overlays(), "the overlay stays open"
+    save_artifact(root_png(), "secret-check-notice.png")
+    assert os.path.exists(app.notice), "noted, so it is said once"
+    # A second press, a moment later, copies.
+    key("Return")
+    clip = wait_for(clipboard_png, 4, what="region on clipboard")
+    assert abs(clip.size[0] - 400) <= 2 and abs(clip.size[1] - 300) <= 2, clip.size
+    wait_for(lambda: not overlays(), what="overlay closed")
+    time.sleep(0.6)
+    # The next capture copies at once.
+    clear_clipboard()
+    key("ctrl+shift+s")
+    wait_for(overlays, what="overlay")
+    time.sleep(0.3)
+    drag(300, 200, 500, 400)
+    time.sleep(0.2)
+    key("Return")
+    clip = wait_for(clipboard_png, 4, what="second region on clipboard")
+    assert abs(clip.size[0] - 200) <= 2, clip.size
+    assert app.log().count("Holding Copy for the check") == 1, app.log()
+
+
 def tray_menu(app, index):
     """Open the tray menu and activate the index-th item (1-based)."""
     icon = wait_for(lambda: [w for w in windows("screen-mark") if geometry(w)[2] <= 32], 5,
@@ -864,6 +907,7 @@ CASES = [
     (test_a_cli_delay_counts_down_on_screen, None),
     (test_send_hands_the_capture_to_the_command, None),
     (test_wayland_capture_goes_through_the_portal, None),
+    (test_without_tesseract_the_first_copy_says_so_once, None),
 ]
 
 
@@ -877,8 +921,8 @@ def main():
         two_monitors(False)
         apps = []
 
-        def factory(toml, extra_env=None, args=()):
-            a = App(toml, extra_env, args)
+        def factory(toml, extra_env=None, args=(), notice_given=True):
+            a = App(toml, extra_env, args, notice_given)
             apps.append(a)
             return a
 

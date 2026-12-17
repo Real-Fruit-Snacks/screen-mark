@@ -139,7 +139,10 @@ fn finish_on_release_copies_as_soon_as_the_region_is_drawn() {
     let mut config = Config::default();
     config.general.finish_on_release = true;
     let mut o = OverlayState::new(capture(), &config);
-    assert_eq!(drag(&mut o, (100.0, 100.0), (500.0, 400.0)), Outcome::Copy);
+    assert_eq!(
+        drag(&mut o, (100.0, 100.0), (500.0, 400.0)),
+        Outcome::CopyOnRelease
+    );
     // A stray click still copies nothing.
     let mut o = OverlayState::new(capture(), &config);
     assert_eq!(click(&mut o, (100.0, 100.0)), Outcome::Redraw);
@@ -623,7 +626,10 @@ fn copy_as_soon_as_drawn_copies_once_the_picture_has_landed() {
     o.finish_on_release = true;
     o.on_cursor_moved(Point::new(60.0, 60.0));
     assert_eq!(o.on_mouse_down(), Outcome::FetchWindow);
-    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Copy);
+    assert_eq!(
+        o.land_window(Ok(large_window_picture())),
+        Outcome::CopyOnRelease
+    );
     assert_eq!(pixel_at(&o, 250, 250), [1, 2, 3, 255]);
 }
 

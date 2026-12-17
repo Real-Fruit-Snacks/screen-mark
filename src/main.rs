@@ -26,6 +26,8 @@ use screen_mark::geometry::{Color, Point};
 use screen_mark::history_ui::{HistoryWindow, Outcome as HistoryOutcome};
 use screen_mark::hotkey::{GlobalHotkeys, Status};
 use screen_mark::keys::{self, KeyId, KeyMap, KeyPress};
+use screen_mark::ocr::OcrError;
+use screen_mark::overlay::hold::{self, Output, Step};
 use screen_mark::overlay::input::{KeyInput, Outcome as OverlayOutcome};
 use screen_mark::pin::{PinEvent, PinnedWindow};
 use screen_mark::renderer::{render_frame, to_window_pixels, Area, Frame};
@@ -82,6 +84,13 @@ struct App {
     jobs_tx: Sender<(Option<Spec>, Option<Monitor>)>,
     jobs_rx: Receiver<(Option<Spec>, Option<Monitor>)>,
     jobs_pending: usize,
+    /// The check before a capture leaves the overlay (see `overlay::hold`):
+    /// each scan's id and what it found, from the thread that read it.
+    scans_tx: Sender<(u64, ScanResult)>,
+    scans_rx: Receiver<(u64, ScanResult)>,
+    /// The user was told once that there is no OCR engine to check
+    /// captures with (kept between runs, see `hold::notice_path`).
+    scan_notice_given: bool,
     /// Wakes the event loop when a worker finishes.
     proxy: Option<EventLoopProxy<()>>,
     /// A covered window's own picture on its way to the overlay, and when
@@ -218,6 +227,9 @@ const SETTINGS_BLUR_GRACE: Duration = Duration::from_millis(1500);
 /// How long the tray menu takes to leave the screen after a click.
 const TRAY_MENU_CLOSE_DELAY: Duration = Duration::from_millis(250);
 
+/// What the secret scanner found in a capture, or why it couldn't read it.
+type ScanResult = Result<Vec<screen_mark::scan::Hit>, OcrError>;
+
 /// An image read to mark up, and the name the save dialog suggests for it;
 /// or why it couldn't be read.
 type Opened = Result<(screen_mark::history::Editable, Option<String>), String>;
@@ -254,6 +266,7 @@ impl App {
         export::set_file_name(&config.general.file_name);
         let keymap = KeyMap::from_report(&config.key_report());
         let (jobs_tx, jobs_rx) = channel();
+        let (scans_tx, scans_rx) = channel();
         let (tray_tx, tray_rx) = channel();
         let (opened_tx, opened_rx) = channel();
         let (hotkey_tx, hotkey_rx) = channel();
@@ -301,6 +314,9 @@ impl App {
             jobs_tx,
             jobs_rx,
             jobs_pending: 0,
+            scans_tx,
+            scans_rx,
+            scan_notice_given: hold::load_notice(),
             proxy: None,
             window_fetch: None,
             pinned_windows: Vec::new(),
@@ -899,7 +915,8 @@ impl App {
     }
 
     /// Open the overlay window over the area `overlay` covers.
-    fn show_overlay(&mut self, event_loop: &ActiveEventLoop, overlay: OverlayState) {
+    fn show_overlay(&mut self, event_loop: &ActiveEventLoop, mut overlay: OverlayState) {
+        overlay.hold.notice_given = self.scan_notice_given;
         let screenshot = &overlay.screenshot;
         // A capture fills the window; an image being marked up is shown
         // in it at whatever size the view gives it.
@@ -1380,46 +1397,104 @@ impl App {
         });
     }
 
-    fn do_upload(&mut self) {
-        // Check if Imgur is configured before entering the confirmation flow
-        let has_client_id = !self.config.general.imgur_client_id.is_empty()
-            || std::env::var("SCREEN_MARK_IMGUR_CLIENT_ID")
-                .map(|v| !v.is_empty())
-                .unwrap_or(false);
-
-        if !has_client_id {
-            if let AppState::Capturing(ref mut o) = self.state {
-                o.show_toast(
-                    "Set imgur_client_id in config.toml to enable uploads".into(),
-                    4000,
-                );
+    /// Whether `output` can be carried out at all; if not, the overlay says
+    /// why. Asked before the capture is checked for secrets, so nothing is
+    /// read for an action that can't run.
+    fn can_output(&mut self, output: Output) -> bool {
+        let why = match output {
+            Output::Upload => {
+                let has_client_id = !self.config.general.imgur_client_id.is_empty()
+                    || std::env::var("SCREEN_MARK_IMGUR_CLIENT_ID")
+                        .map(|v| !v.is_empty())
+                        .unwrap_or(false);
+                (!has_client_id).then_some("Set imgur_client_id in config.toml to enable uploads")
             }
-            self.needs_redraw = true;
-            return;
-        }
-
-        // First click: show confirmation toast
-        // Second click: actually upload
-        let confirmed = if let AppState::Capturing(ref overlay) = self.state {
-            overlay.upload_confirmed
-        } else {
-            false
+            Output::Send => self
+                .config
+                .send
+                .command
+                .trim()
+                .is_empty()
+                .then_some("Set [send] command in config.toml first"),
+            Output::Copy | Output::Save | Output::Pin => None,
         };
+        let Some(why) = why else {
+            return true;
+        };
+        if let AppState::Capturing(ref mut o) = self.state {
+            o.show_toast(why.into(), 4000);
+        }
+        self.needs_redraw = true;
+        false
+    }
 
-        if !confirmed {
-            // First click — ask for confirmation
-            if let AppState::Capturing(ref mut o) = self.state {
-                o.upload_confirmed = true;
-                o.show_toast("Click Upload again to share to Imgur (public)".into(), 4000);
-            }
-            self.needs_redraw = true;
+    /// Copy, Save, Pin, Upload or Send was asked for in the overlay: check
+    /// the capture for secrets first (see `overlay::hold`).
+    fn output(&mut self, event_loop: &ActiveEventLoop, output: Output) {
+        if !self.can_output(output) {
             return;
         }
+        let AppState::Capturing(ref mut overlay) = self.state else {
+            return;
+        };
+        let step = overlay.ask(output, Instant::now());
+        self.follow_step(event_loop, step);
+    }
 
-        // Second click — confirmed, proceed with upload
-        if let AppState::Capturing(ref mut o) = self.state {
-            o.upload_confirmed = false; // reset
+    /// Do what the check before output says: start a scan, carry the
+    /// action out, or show where things stand.
+    fn follow_step(&mut self, event_loop: &ActiveEventLoop, step: Step) {
+        self.frame.invalidate();
+        self.needs_redraw = true;
+        match step {
+            Step::Wait => {}
+            Step::Scan(job) => self.start_scan(job),
+            Step::Go(output) => match output {
+                Output::Copy => self.do_copy(),
+                Output::Save => self.do_save(),
+                Output::Pin => self.do_pin(event_loop),
+                Output::Upload => self.do_upload(),
+                Output::Send => self.do_send(),
+            },
         }
+        // The overlay may have said there is no OCR engine to check with,
+        // or found one again: remember it between runs.
+        if let AppState::Capturing(ref overlay) = self.state {
+            let given = overlay.hold.notice_given;
+            if given != self.scan_notice_given {
+                self.scan_notice_given = given;
+                if let Err(e) = hold::save_notice(given) {
+                    tracing::warn!("Couldn't note the OCR notice: {e}");
+                }
+            }
+        }
+    }
+
+    /// Read a capture for secrets on a worker thread; the result comes back
+    /// through `scans_rx`. A panic in the engine counts as a failed read.
+    fn start_scan(&mut self, job: hold::ScanJob) {
+        let tx = self.scans_tx.clone();
+        let wake = self.waker();
+        std::thread::spawn(move || {
+            let hold::ScanJob {
+                id,
+                pixels,
+                width,
+                height,
+            } = job;
+            let result =
+                std::panic::catch_unwind(|| screen_mark::scan::scan(&pixels, width, height))
+                    .unwrap_or_else(|_| {
+                        Err(OcrError::Failed("The text reader stopped".to_string()))
+                    });
+            let _ = tx.send((id, result));
+            wake();
+        });
+    }
+
+    /// Share the capture on Imgur: the check before output and Upload's own
+    /// confirmation have both been passed (see `overlay::hold`).
+    fn do_upload(&mut self) {
         if let Some((pixels, w, h, markup)) = self.take_selection() {
             self.remember_region();
             if self.config.general.history_enabled {
@@ -1686,12 +1761,15 @@ impl App {
             OverlayOutcome::Nothing => {}
             OverlayOutcome::Redraw => self.needs_redraw = true,
             OverlayOutcome::Close => self.close_overlay(),
-            OverlayOutcome::Copy => self.do_copy(),
-            OverlayOutcome::Save => self.do_save(),
-            OverlayOutcome::Pin => self.do_pin(event_loop),
+            // "Copy as soon as a region is drawn" isn't checked for secrets:
+            // the overlay closes at once, as it always has.
+            OverlayOutcome::CopyOnRelease => self.do_copy(),
+            OverlayOutcome::Copy => self.output(event_loop, Output::Copy),
+            OverlayOutcome::Save => self.output(event_loop, Output::Save),
+            OverlayOutcome::Pin => self.output(event_loop, Output::Pin),
             OverlayOutcome::Ocr => self.do_ocr(),
-            OverlayOutcome::Upload => self.do_upload(),
-            OverlayOutcome::Send => self.do_send(),
+            OverlayOutcome::Upload => self.output(event_loop, Output::Upload),
+            OverlayOutcome::Send => self.output(event_loop, Output::Send),
             OverlayOutcome::PickColor(preset) => self.pick_color(preset),
             OverlayOutcome::MovePointer(to) => {
                 // An arrow key moved the pointer by a pixel. Tell the
@@ -2228,12 +2306,19 @@ impl ApplicationHandler for App {
                 // Shift constrains a drag in progress.
                 overlay.set_modifiers(keys::mods_from_winit(self.modifiers))
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let input = KeyInput::from_winit(
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } if event.state == ElementState::Pressed => {
+                let mut input = KeyInput::from_winit(
                     &event.logical_key,
                     &event.physical_key,
                     keys::mods_from_winit(self.modifiers),
                 );
+                // Neither sends a capture anywhere (see `overlay::hold`).
+                input.repeat = event.repeat;
+                input.synthetic = is_synthetic;
                 overlay.on_key(&input, &self.keymap)
             }
             // Letting go of Space ends moving the image with a drag.
@@ -2308,6 +2393,22 @@ impl ApplicationHandler for App {
             };
             let outcome = overlay.request(request);
             self.apply_outcome(event_loop, outcome);
+        }
+
+        // The check before a capture leaves: what a scan found, and a
+        // prompt that wants the capture read again after an edit.
+        while let Ok((id, result)) = self.scans_rx.try_recv() {
+            let AppState::Capturing(overlay) = &mut self.state else {
+                // The overlay closed while the scan ran.
+                continue;
+            };
+            let step = overlay.scanned(id, result, Instant::now());
+            self.follow_step(event_loop, step);
+        }
+        if let AppState::Capturing(overlay) = &mut self.state {
+            if let Some(job) = overlay.follow_edits() {
+                self.follow_step(event_loop, Step::Scan(job));
+            }
         }
 
         // An image read on a worker thread, to mark up.

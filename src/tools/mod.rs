@@ -28,6 +28,11 @@ pub enum UndoAction {
     Delete(usize, Annotation),
     /// An annotation was modified at the given index (stores the OLD version).
     Modify(usize, Annotation),
+    /// `count` annotations were added from the given index on, in one step
+    /// (Redact all, from the check before a capture leaves).
+    AddRun(usize, usize),
+    /// Annotations were deleted from the given index on, in one step.
+    DeleteRun(usize, Vec<Annotation>),
 }
 
 /// Apply one undo/redo step from `from_stack`, pushing the inverse onto `to_stack`.
@@ -42,7 +47,8 @@ fn apply_stack_action(
     let actionable = match from_stack.last() {
         Some(UndoAction::Add(idx)) => *idx < annotations.len(),
         Some(UndoAction::Modify(idx, _)) => *idx < annotations.len(),
-        Some(UndoAction::Delete(_, _)) => true,
+        Some(UndoAction::Delete(_, _) | UndoAction::DeleteRun(_, _)) => true,
+        Some(UndoAction::AddRun(idx, count)) => idx.saturating_add(*count) <= annotations.len(),
         None => return false,
     };
     if !actionable {
@@ -67,6 +73,16 @@ fn apply_stack_action(
             let current = annotations[idx].clone();
             annotations[idx] = old_ann;
             to_stack.push(UndoAction::Modify(idx, current));
+        }
+        UndoAction::AddRun(idx, count) => {
+            let removed: Vec<Annotation> = annotations.drain(idx..idx + count).collect();
+            to_stack.push(UndoAction::DeleteRun(idx, removed));
+        }
+        UndoAction::DeleteRun(idx, run) => {
+            let idx = idx.min(annotations.len());
+            let count = run.len();
+            annotations.splice(idx..idx, run);
+            to_stack.push(UndoAction::AddRun(idx, count));
         }
     }
     cap_undo_stack(to_stack);

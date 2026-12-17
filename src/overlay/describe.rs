@@ -18,7 +18,7 @@ impl OverlayState {
     pub fn snapshot(&self) -> Snapshot {
         let toolbar = self.toolbar();
         let presets = Color::presets();
-        let controls = match toolbar {
+        let mut controls = match toolbar {
             None => Vec::new(),
             Some(bar) => self
                 .visible_buttons
@@ -61,6 +61,17 @@ impl OverlayState {
                 })
                 .collect(),
         };
+        // The prompt of the check before a capture leaves: its buttons
+        // follow the toolbar's.
+        if let Some(layout) = self.prompt_layout() {
+            controls.extend(layout.buttons.into_iter().map(|(_, label, rect)| Control {
+                role: Role::Button,
+                label,
+                checked: None,
+                value: None,
+                rect: Some(rect),
+            }));
+        }
         // Focus sits on the tool that is on, so switching tools is read out.
         let focus = toolbar.and_then(|_| {
             self.visible_buttons.iter().position(|&i| {
@@ -145,6 +156,11 @@ impl OverlayState {
         }) {
             s = format!("{msg}. {s}");
         }
+        // A waiting action comes first: what was found (how many of which
+        // kinds, never what they say) and the keys.
+        if let Some(prompt) = self.prompt_status() {
+            s = format!("{prompt} {s}");
+        }
         s
     }
 
@@ -155,10 +171,27 @@ impl OverlayState {
             return Outcome::Nothing;
         }
         match request {
-            Request::Press(index) => match self.visible_buttons.get(index) {
-                Some(&button) if self.toolbar().is_some() => self.press_button(button),
-                _ => Outcome::Nothing,
-            },
+            Request::Press(index) => {
+                let shown = if self.toolbar().is_some() {
+                    self.visible_buttons.len()
+                } else {
+                    0
+                };
+                if index >= shown {
+                    // One of the prompt's buttons, after the toolbar's.
+                    let pressed = self
+                        .prompt_layout()
+                        .and_then(|l| l.buttons.get(index - shown).map(|b| b.0));
+                    return match pressed {
+                        Some(button) => self.press_prompt(button),
+                        None => Outcome::Nothing,
+                    };
+                }
+                match self.visible_buttons.get(index) {
+                    Some(&button) => self.press_button(button),
+                    None => Outcome::Nothing,
+                }
+            }
             Request::Focus(_) => Outcome::Nothing,
         }
     }
