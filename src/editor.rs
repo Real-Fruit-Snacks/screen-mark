@@ -105,33 +105,20 @@ pub fn open(
     overlay
 }
 
-/// The largest image screen-mark opens, in pixels (about 16k x 16k).
-const MAX_PIXELS: u64 = 268_435_456;
-
-/// Read an image file to mark up: PNG, JPEG, WebP or BMP.
+/// Read an image file to mark up: PNG, JPEG, WebP or BMP, within the size
+/// budget (`budget`), which is checked before the image is decoded.
 pub fn open_file(path: &Path) -> Result<Editable, String> {
-    let reader = image::ImageReader::open(path)
-        .map_err(|e| format!("Couldn't open {}: {}", path.display(), short(&e)))?
-        .with_guessed_format()
-        .map_err(|e| format!("Couldn't read {}: {}", path.display(), short(&e)))?;
-    if reader.format().is_none() {
-        return Err(format!(
+    use crate::budget::ReadError;
+    let image = crate::budget::open(path).map_err(|e| match e {
+        ReadError::Io(e) => format!("Couldn't open {}: {}", path.display(), short(&e)),
+        ReadError::Format => format!(
             "{} isn't an image Screen Mark can open ({})",
             path.display(),
             crate::export::SAVE_FORMATS
-        ));
-    }
-    if let Ok((w, h)) = reader.into_dimensions() {
-        if w as u64 * h as u64 > MAX_PIXELS {
-            return Err(format!(
-                "{} is too big to mark up ({w} \u{00d7} {h})",
-                path.display()
-            ));
-        }
-    }
-    let image = image::open(path)
-        .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?
-        .to_rgba8();
+        ),
+        ReadError::TooBig(why) => format!("{} is too big to mark up ({why})", path.display()),
+        ReadError::Decode(e) => format!("Couldn't read {}: {e}", path.display()),
+    })?;
     let (width, height) = image.dimensions();
     Ok(Editable {
         pixels: image.into_raw(),
@@ -153,6 +140,8 @@ pub fn from_clipboard() -> Result<Editable, String> {
     if width == 0 || height == 0 {
         return Err("The image on the clipboard is empty".into());
     }
+    crate::budget::check(width, height)
+        .map_err(|why| format!("The image on the clipboard is too big to mark up ({why})"))?;
     Ok(Editable {
         pixels: image.bytes.into_owned(),
         width,

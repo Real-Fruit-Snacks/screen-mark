@@ -39,7 +39,7 @@ pub fn finish_capture(
         copy.then(|| crate::export::copy_to_clipboard(pixels, w, h));
     if history {
         let kept = match &saved {
-            Some(Ok(p)) => crate::history::save_to_history_from_file(p),
+            Some(Ok(p)) => crate::history::save_to_history_from_file(p, pixels, w, h),
             _ => crate::history::save_to_history(pixels, w, h),
         };
         keep_markup(kept, markup);
@@ -59,6 +59,60 @@ pub fn note_signature(spec: Spec, signed: &crate::signing::Signed) -> Spec {
             spec
         }
         _ => spec,
+    }
+}
+
+/// Save `pixels` (RGBA8, `w`x`h`) to a file the user picks, and describe
+/// the result. `ask` is the save dialog (`export::ask_where_to_save`): it
+/// gets the path whose write just failed, if one did, and returns where to
+/// save, or `None` when the user cancels. `None` back means the first
+/// dialog was cancelled and there is nothing to say.
+///
+/// The overlay is gone by the time the dialog opens, so a failed write
+/// must not lose the capture: with `history` on it is kept in History
+/// (with `markup`), and the message says so; otherwise PNG is offered
+/// again, until the user saves or cancels.
+///
+/// With `sign`, the file is signed as `export::write_image` says.
+pub fn save_as(
+    pixels: &[u8],
+    w: u32,
+    h: u32,
+    history: bool,
+    markup: Option<&crate::history::Editable>,
+    sign: Option<&crate::signing::Request>,
+    mut ask: impl FnMut(Option<&Path>) -> Option<PathBuf>,
+) -> Option<Spec> {
+    let mut failed: Option<(PathBuf, String)> = None;
+    loop {
+        let Some(path) = ask(failed.as_ref().map(|(p, _)| p.as_path())) else {
+            return failed.map(|(_, e)| Spec::new(Kind::Error, "Not saved", e));
+        };
+        match crate::export::write_image(&path, pixels, w, h, sign) {
+            Ok(signed) => {
+                if history {
+                    keep_markup(
+                        crate::history::save_to_history_from_file(&path, pixels, w, h),
+                        markup,
+                    );
+                }
+                let spec =
+                    describe(Some(Ok(path)), None, w, h).thumb(make_thumb(pixels, w, h, 192, 120));
+                return Some(note_signature(spec, &signed));
+            }
+            Err(e) if history => {
+                keep_markup(crate::history::save_to_history(pixels, w, h), markup);
+                return Some(
+                    Spec::new(Kind::Error, "Not saved, but kept in History", e)
+                        .hint("Save it from History with Save as...")
+                        .thumb(make_thumb(pixels, w, h, 192, 120)),
+                );
+            }
+            Err(e) => {
+                tracing::warn!("Couldn't save {}: {e}", path.display());
+                failed = Some((path, e));
+            }
+        }
     }
 }
 

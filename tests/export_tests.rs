@@ -237,7 +237,7 @@ fn write_image_picks_the_format_from_the_extension() {
     // PNG, WebP and BMP keep every pixel.
     for name in ["shot.png", "shot.webp", "shot.bmp", "SHOT.PNG"] {
         let path = dir.join(name);
-        write_image(&path, pixels.clone(), w, h, None).unwrap_or_else(|e| panic!("{name}: {e}"));
+        write_image(&path, &pixels, w, h, None).unwrap_or_else(|e| panic!("{name}: {e}"));
         let back = image::open(&path).unwrap().to_rgba8();
         assert_eq!(back.dimensions(), (w, h), "{name}");
         assert_eq!(back.into_raw(), pixels, "{name}");
@@ -246,12 +246,12 @@ fn write_image_picks_the_format_from_the_extension() {
     // JPEG has no alpha channel; the capture is written without one
     // instead of failing.
     let jpg = dir.join("shot.jpg");
-    write_image(&jpg, pixels.clone(), w, h, None).expect("a capture saves as JPEG");
+    write_image(&jpg, &pixels, w, h, None).expect("a capture saves as JPEG");
     assert_eq!(image::open(&jpg).unwrap().to_rgb8().dimensions(), (w, h));
 
     // No extension: a PNG under that name.
     let bare = dir.join("shot");
-    write_image(&bare, pixels.clone(), w, h, None).unwrap();
+    write_image(&bare, &pixels, w, h, None).unwrap();
     assert_eq!(&std::fs::read(&bare).unwrap()[1..4], b"PNG");
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -262,7 +262,7 @@ fn write_image_says_which_formats_it_writes() {
     use screen_mark::export::write_image;
     let dir = save_dir("unknown");
     let path = dir.join("shot.tiff");
-    let err = write_image(&path, vec![0, 0, 0, 255], 1, 1, None).unwrap_err();
+    let err = write_image(&path, &[0, 0, 0, 255], 1, 1, None).unwrap_err();
     assert!(
         err.contains(".tiff") && err.contains("PNG, JPEG, WebP or BMP"),
         "{err}"
@@ -272,6 +272,88 @@ fn write_image_says_which_formats_it_writes() {
         "nothing is written for a format it can't write"
     );
     // Pixels that don't match the size are refused too.
-    assert!(write_image(&dir.join("a.png"), vec![0; 7], 2, 2, None).is_err());
+    assert!(write_image(&dir.join("a.png"), &[0; 7], 2, 2, None).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `w` x `h` pixels, every one different along a row.
+fn strip(w: u32, h: u32) -> Vec<u8> {
+    (0..w * h)
+        .flat_map(|i| [(i % 251) as u8, (i / 7 % 253) as u8, 40, 255])
+        .collect()
+}
+
+#[test]
+fn each_format_writes_up_to_its_last_pixel_a_side() {
+    use screen_mark::export::write_image;
+    let dir = save_dir("boundary");
+    // WebP holds 16,383 a side; PNG keeps every pixel there too.
+    for (w, h) in [(16_383u32, 1u32), (1, 16_383)] {
+        let pixels = strip(w, h);
+        for ext in ["webp", "png"] {
+            let path = dir.join(format!("{w}x{h}.{ext}"));
+            write_image(&path, &pixels, w, h, None).unwrap_or_else(|e| panic!("{ext}: {e}"));
+            let back = image::open(&path).unwrap().to_rgba8();
+            assert_eq!(back.dimensions(), (w, h), "{ext}");
+            assert_eq!(back.into_raw(), pixels, "{ext}");
+        }
+    }
+    // JPEG holds 65,535 a side.
+    for (w, h) in [(65_535u32, 1u32), (1, 65_535)] {
+        let path = dir.join(format!("{w}x{h}.jpg"));
+        write_image(&path, &strip(w, h), w, h, None).unwrap();
+        assert_eq!(image::open(&path).unwrap().to_rgb8().dimensions(), (w, h));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_format_too_small_for_the_image_is_refused_before_a_file_is_made() {
+    use screen_mark::export::write_image;
+    let dir = save_dir("refused");
+    for (ext, w, h) in [
+        ("webp", 16_384u32, 1u32),
+        ("webp", 1, 16_384),
+        ("jpg", 65_536, 1),
+        ("jpeg", 1, 65_536),
+    ] {
+        let path = dir.join(format!("{w}x{h}.{ext}"));
+        let err = write_image(&path, &strip(w, h), w, h, None).unwrap_err();
+        assert!(err.contains("Save it as PNG instead"), "{err}");
+        assert!(
+            !path.exists(),
+            "{ext} {w}x{h}: no file, not even an empty one"
+        );
+    }
+    // A file already there is left as it was.
+    let old = dir.join("old.webp");
+    std::fs::write(&old, b"the old picture").unwrap();
+    assert!(write_image(&old, &strip(16_384, 1), 16_384, 1, None).is_err());
+    assert_eq!(std::fs::read(&old).unwrap(), b"the old picture");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_write_that_fails_leaves_no_file_behind() {
+    use screen_mark::export::write_image;
+    let dir = save_dir("failed");
+    // A folder that isn't there.
+    let path = dir.join("missing").join("shot.png");
+    assert!(write_image(&path, &strip(4, 4), 4, 4, None).is_err());
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_save_dialog_offers_only_formats_that_hold_the_image() {
+    use screen_mark::export::dialog_formats;
+    let names = |w, h| -> Vec<&str> { dialog_formats(w, h).iter().map(|f| f.0).collect() };
+    assert_eq!(names(1920, 1080), ["PNG Image", "JPEG Image", "WebP Image"]);
+    assert_eq!(
+        names(16_383, 16_383),
+        ["PNG Image", "JPEG Image", "WebP Image"]
+    );
+    assert_eq!(names(1920, 16_384), ["PNG Image", "JPEG Image"]);
+    assert_eq!(names(1920, 65_535), ["PNG Image", "JPEG Image"]);
+    assert_eq!(names(1920, 65_536), ["PNG Image"]);
 }

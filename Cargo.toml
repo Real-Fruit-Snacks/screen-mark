@@ -45,7 +45,9 @@ resvg = "0.44"
 ring = "0.17"
 flate2 = "1"
 # Signed captures (src/signing.rs) put their signature in a PNG chunk, which
-# the image crate can't write. The version image uses; it adds no package.
+# the image crate can't write, and History thumbnails (src/history_ui.rs)
+# read a PNG row by row, so a very tall capture decodes only the rows shown.
+# The version image uses; it adds no package.
 png = "0.18"
 
 [target.'cfg(windows)'.build-dependencies]

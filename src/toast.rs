@@ -97,23 +97,56 @@ impl Spec {
     }
 }
 
+/// What a thumbnail shows of a `w` x `h` capture in a `max_w` x `max_h`
+/// box: the top `rows` rows, at `w` x `h` (the thumbnail's own size).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThumbArea {
+    pub rows: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// A capture more than this many times as tall as it is wide is "very
+/// tall": taller than any screen, portrait monitors and phones included.
+const VERY_TALL: f64 = 2.5;
+
+/// What a thumbnail shows (see `ThumbArea`). A capture fits the box whole,
+/// never scaled up. A very tall one would shrink to a sliver: its thumbnail
+/// shows its top instead, as wide as the box allows.
+pub fn thumb_area(w: u32, h: u32, max_w: u32, max_h: u32) -> ThumbArea {
+    let (w, h) = (w.max(1), h.max(1));
+    let (max_w, max_h) = (max_w.max(1), max_h.max(1));
+    let (scale, rows) = if h as f64 > w as f64 * VERY_TALL {
+        let scale = (max_w as f64 / w as f64).min(1.0);
+        let rows = ((max_h as f64 / scale).floor() as u32).clamp(1, h);
+        (scale, rows)
+    } else {
+        let scale = (max_w as f64 / w as f64)
+            .min(max_h as f64 / h as f64)
+            .min(1.0);
+        (scale, h)
+    };
+    ThumbArea {
+        rows,
+        w: ((w as f64 * scale).round() as u32).clamp(1, max_w),
+        h: ((rows as f64 * scale).round() as u32).clamp(1, max_h),
+    }
+}
+
 /// Downscale `pixels` (RGBA8, `w`x`h`) to fit `max_w`x`max_h`, averaging
-/// each source block so text-heavy screenshots stay readable.
+/// each source block so text-heavy screenshots stay readable. A very tall
+/// capture shows its top (`thumb_area`).
 pub fn make_thumb(pixels: &[u8], w: u32, h: u32, max_w: u32, max_h: u32) -> Option<Thumb> {
     if w == 0 || h == 0 || pixels.len() < (w as usize * h as usize * 4) {
         return None;
     }
-    let scale = (max_w as f64 / w as f64)
-        .min(max_h as f64 / h as f64)
-        .min(1.0);
-    let tw = ((w as f64 * scale).round() as u32).max(1);
-    let th = ((h as f64 * scale).round() as u32).max(1);
+    let ThumbArea { rows, w: tw, h: th } = thumb_area(w, h, max_w, max_h);
     let mut out = vec![0u8; (tw * th * 4) as usize];
     for ty in 0..th {
-        let y0 = (ty as u64 * h as u64 / th as u64) as u32;
-        let y1 = (((ty + 1) as u64 * h as u64 / th as u64) as u32)
+        let y0 = (ty as u64 * rows as u64 / th as u64) as u32;
+        let y1 = (((ty + 1) as u64 * rows as u64 / th as u64) as u32)
             .max(y0 + 1)
-            .min(h);
+            .min(rows);
         for tx in 0..tw {
             let x0 = (tx as u64 * w as u64 / tw as u64) as u32;
             let x1 = (((tx + 1) as u64 * w as u64 / tw as u64) as u32)
@@ -128,7 +161,7 @@ pub fn make_thumb(pixels: &[u8], w: u32, h: u32, max_w: u32, max_h: u32) -> Opti
             while y < y1 {
                 let mut x = x0;
                 while x < x1 {
-                    let i = ((y * w + x) * 4) as usize;
+                    let i = (y as usize * w as usize + x as usize) * 4;
                     for c in 0..4 {
                         acc[c] += pixels[i + c] as u32;
                     }
