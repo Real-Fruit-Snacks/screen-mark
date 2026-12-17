@@ -493,6 +493,13 @@ impl Redacted {
     }
 }
 
+/// The whole pixels a Redact box hides, as `(x0, y0, x1, y1)` with the far
+/// edges exclusive: its edges rounded outwards, as it is drawn. `None` for
+/// anything but a Redact box.
+pub fn redacted_area(annotation: &Annotation) -> Option<(i64, i64, i64, i64)> {
+    Redacted::of(annotation).map(|r| (r.x0, r.y0, r.x1, r.y1))
+}
+
 /// Darken the whole pixmap, then copy the capture back inside each
 /// rectangle.
 fn dim_outside(pixmap: &mut Pixmap, lit: &[(usize, usize, usize, usize)], backdrop: Backdrop<'_>) {

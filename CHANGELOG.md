@@ -2,6 +2,11 @@
 
 Changes to Screen Mark for Windows and Linux.
 
+## [Unreleased]
+
+- History no longer keeps what a Redact box covers. The copy it keeps for *Mark up* is blacked out under each box, and annotations under a box or cut by the selection's edge are drawn into the picture instead of staying editable. Captures already in History are left as they are.
+- OCR reads the capture with Redact boxes applied, so it no longer copies text a box covers.
+
 ## [2.5.1] - 2026-12-13
 
 - Selecting Dark or Light in Settings now keeps the chosen theme, even on a second press. Mouse, keyboard and screen reader controls select the same option.

@@ -164,6 +164,119 @@ pub struct Editable {
     pub annotations: Vec<Annotation>,
 }
 
+impl Editable {
+    /// What History keeps of this capture, so that nothing a Redact box
+    /// hides and nothing the crop cut away survives in its markup:
+    ///
+    /// * a mark drawn before a Redact box and overlapping it, or one the
+    ///   crop cuts through, is drawn into the image and dropped from the
+    ///   list: a Text mark would otherwise keep its whole string;
+    /// * a mark entirely outside the image is dropped;
+    /// * the pixels under every Redact box are blacked out, after the marks
+    ///   are drawn in, so nothing under a box shows once the box moves;
+    /// * Redact boxes stay boxes, cut to the image, and Spotlights stay as
+    ///   they are: a Spotlight holds nothing, and drawn in, it would dim
+    ///   the image for good.
+    pub fn scrubbed(&self) -> Editable {
+        use crate::tools::{annotation_bounding_box, annotation_reach, redacted_area};
+        let (w, h) = (self.width as f32, self.height as f32);
+        let inside = |(x, y, bw, bh): (f32, f32, f32, f32)| {
+            x >= 0.0 && y >= 0.0 && x + bw <= w && y + bh <= h
+        };
+        let touches =
+            |(x, y, bw, bh): (f32, f32, f32, f32)| x < w && y < h && x + bw > 0.0 && y + bh > 0.0;
+        let boxes: Vec<(usize, (i64, i64, i64, i64))> = self
+            .annotations
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| redacted_area(a).map(|area| (i, area)))
+            .collect();
+        // Whether a box drawn after mark `i` covers any of it. The reach
+        // errs on the large side, so a mark beside a box may be drawn in.
+        let under_a_later_box = |i: usize, a: &Annotation| {
+            let Some((x, y, bw, bh)) = annotation_reach(a) else {
+                return false;
+            };
+            boxes.iter().any(|&(j, (x0, y0, x1, y1))| {
+                j > i && x < x1 as f32 && y < y1 as f32 && x + bw > x0 as f32 && y + bh > y0 as f32
+            })
+        };
+
+        let mut kept = Vec::new();
+        let mut burned = Vec::new();
+        for (i, a) in self.annotations.iter().enumerate() {
+            match a {
+                Annotation::Spotlight { .. } => kept.push(a.clone()),
+                Annotation::Redact {
+                    top_left,
+                    size,
+                    color,
+                } => {
+                    let (x0, x1) = (top_left.x, top_left.x + size.width);
+                    let (y0, y1) = (top_left.y, top_left.y + size.height);
+                    let (cx0, cx1) = (x0.min(x1).max(0.0), x0.max(x1).min(w));
+                    let (cy0, cy1) = (y0.min(y1).max(0.0), y0.max(y1).min(h));
+                    if cx1 <= cx0 || cy1 <= cy0 {
+                        continue; // entirely outside: it hides nothing here
+                    }
+                    if inside((top_left.x, top_left.y, size.width, size.height)) {
+                        kept.push(a.clone());
+                    } else {
+                        kept.push(Annotation::Redact {
+                            top_left: crate::geometry::Point::new(cx0, cy0),
+                            size: crate::geometry::Size::new(cx1 - cx0, cy1 - cy0),
+                            color: *color,
+                        });
+                    }
+                }
+                _ => {
+                    let Some(bounds) = annotation_bounding_box(a) else {
+                        kept.push(a.clone());
+                        continue;
+                    };
+                    if !touches(bounds) {
+                        continue;
+                    }
+                    if !inside(bounds) || under_a_later_box(i, a) {
+                        burned.push(a.clone());
+                    } else {
+                        kept.push(a.clone());
+                    }
+                }
+            }
+        }
+
+        let mut pixels = if burned.is_empty() {
+            self.pixels.clone()
+        } else {
+            // Drawn with every box in the list, so a Pixelate reaching into
+            // a box averages the box, never what it hides.
+            burned.extend(
+                self.annotations
+                    .iter()
+                    .filter(|a| matches!(a, Annotation::Redact { .. }))
+                    .cloned(),
+            );
+            crate::export::flatten_annotations(&self.pixels, self.width, self.height, &burned)
+        };
+        let (iw, ih) = (self.width as i64, self.height as i64);
+        for &(_, (x0, y0, x1, y1)) in &boxes {
+            for y in y0.max(0)..y1.min(ih) {
+                for x in x0.max(0)..x1.min(iw) {
+                    let i = ((y * iw + x) * 4) as usize;
+                    pixels[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        }
+        Editable {
+            pixels,
+            width: self.width,
+            height: self.height,
+            annotations: kept,
+        }
+    }
+}
+
 /// The markup file as written: the clean capture as a base64 PNG, and the
 /// annotations.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -181,9 +294,15 @@ pub fn markup_path(png: &Path) -> PathBuf {
 }
 
 /// Keep the history capture `png` editable: write its clean image and
-/// annotations beside it.
+/// annotations beside it, without what a Redact box hides or the crop cut
+/// away (`Editable::scrubbed`). With every mark drawn in, nothing is
+/// written: the saved picture is all there is.
 pub fn write_markup(png: &Path, editable: &Editable) -> Result<(), String> {
     use base64::Engine;
+    let editable = editable.scrubbed();
+    if editable.annotations.is_empty() {
+        return Ok(());
+    }
     let image = crate::export::encode_png(&editable.pixels, editable.width, editable.height)?;
     let file = MarkupFile {
         version: 1,
