@@ -16,7 +16,7 @@ use crate::tools::spotlight::SpotlightTool;
 use crate::tools::step_marker::StepMarkerTool;
 use crate::tools::text::TextTool;
 use crate::tools::{Annotation, AnnotationTool, ResizeHandle, ShapeStyle, ToolKind, UndoAction};
-use crate::window_detect::WinRect;
+use crate::window_detect::DetectedWindow;
 
 pub enum AppState {
     Idle,
@@ -111,7 +111,13 @@ pub struct OverlayState {
     /// Window-capture mode: the windows on screen, front to back. While this
     /// is `Some`, moving the mouse selects the window under it and a click
     /// confirms it.
-    pub window_pick: Option<Vec<WinRect>>,
+    pub window_pick: Option<Vec<DetectedWindow>>,
+    /// A window that another one covers can be taken from its own picture
+    /// (see `covered_window`): Windows 10 version 2004 and later.
+    pub window_frames: bool,
+    /// A covered window was picked and its own picture is on its way.
+    /// Input waits until `land_window` is called.
+    pub fetching: Option<Fetching>,
     /// "Copy as soon as a region is drawn" (`finish_on_release` in config).
     pub finish_on_release: bool,
     /// Show the magnifier while a region is being placed (`magnifier` in
@@ -131,6 +137,15 @@ pub struct OverlayState {
     pub canvas: Option<Selection>,
     /// The name of the image being marked up, for the save dialog.
     pub source_name: Option<String>,
+}
+
+/// A covered window picked in window capture, waiting for its own picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fetching {
+    pub window: DetectedWindow,
+    /// What the click or key that picked it does once the picture has
+    /// landed.
+    pub then: crate::overlay::input::Outcome,
 }
 
 /// The toolbar buttons to show: what `[toolbar]` keeps, without Send
@@ -232,6 +247,8 @@ impl OverlayState {
             upload_confirmed: false,
             visible_buttons: visible_buttons(config),
             window_pick: None,
+            window_frames: false,
+            fetching: None,
             finish_on_release: config.general.finish_on_release,
             magnifier: config.general.magnifier,
             mods: crate::keys::Mods::NONE,

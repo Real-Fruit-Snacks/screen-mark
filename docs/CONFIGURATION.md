@@ -70,6 +70,7 @@ With `sign_saved_captures` on, the first signed save makes a key: `signing-key.p
 ## Source Layout
 
 - `src/capture/` — one capture backend per platform (Windows, X11, Wayland portal).
+- `src/window_detect.rs`, `src/covered_window.rs` — window capture: the windows on screen, and a covered window taken from its own picture (`src/capture/window_frame.rs`, Windows.Graphics.Capture).
 - `src/tools/` — one file per annotation tool.
 - `src/overlay/` — selection UI, rendering, and keyboard/mouse input (`input.rs`).
 - `src/state.rs` — annotation command stack that undo and redo replay.

@@ -84,6 +84,9 @@ struct App {
     jobs_pending: usize,
     /// Wakes the event loop when a worker finishes.
     proxy: Option<EventLoopProxy<()>>,
+    /// A covered window's own picture on its way to the overlay, and when
+    /// to stop waiting for it.
+    window_fetch: Option<(Receiver<WindowPicture>, Instant)>,
     pinned_windows: Vec<PinnedWindow>,
     /// What a command-line run (`capture`, `edit`) does once the event
     /// loop is up.
@@ -199,6 +202,16 @@ const ACCESS_NEEDS_HIDDEN_START: bool = cfg!(target_os = "windows");
 /// How long to wait after closing a popup before grabbing the screen, so
 /// the compositor has removed it.
 const TOAST_CLEAR_DELAY: Duration = Duration::from_millis(180);
+/// The longest the overlay waits for a covered window's own picture. The
+/// fetch gives up on the frame itself after half a second; this also
+/// covers a slow start (a hardware Direct3D device can take over a second
+/// where the software one fails).
+const WINDOW_PICTURE_LIMIT: Duration = Duration::from_millis(2500);
+
+/// A covered window's own picture, or why there is none.
+type WindowPicture =
+    Result<screen_mark::covered_window::WindowFrame, screen_mark::covered_window::Refusal>;
+
 /// How long the Settings window may be out of focus before it stops
 /// listening for a combination.
 const SETTINGS_BLUR_GRACE: Duration = Duration::from_millis(1500);
@@ -289,6 +302,7 @@ impl App {
             jobs_rx,
             jobs_pending: 0,
             proxy: None,
+            window_fetch: None,
             pinned_windows: Vec::new(),
             startup: None,
             cli_only: false,
@@ -873,13 +887,14 @@ impl App {
         // The windows on screen now, front to back. The overlay itself is
         // not among them: it is created below, and is screen-mark's own.
         let windows = pick_window.then(|| {
-            let rects = window_detect::enumerate_window_rects();
-            tracing::info!("Enumerated {} windows", rects.len());
-            rects
+            let found = window_detect::enumerate_windows();
+            tracing::info!("Enumerated {} windows", found.len());
+            found
         });
 
         let mut overlay = OverlayState::new(screenshot, &self.config);
         overlay.window_pick = windows;
+        overlay.window_frames = pick_window && screen_mark::covered_window::available();
         self.show_overlay(event_loop, overlay);
     }
 
@@ -1273,6 +1288,8 @@ impl App {
     }
 
     fn close_overlay(&mut self) {
+        // A window picture still on its way has nowhere to go.
+        self.window_fetch = None;
         self.overlay_access = None;
         self.surface = None;
         self.pixmap = None;
@@ -1700,8 +1717,53 @@ impl App {
                     }
                 }
             }
+            OverlayOutcome::FetchWindow => self.fetch_window(),
         }
         self.sync_overlay_window();
+    }
+
+    /// Fetch the picked window's own picture on a worker thread; the
+    /// overlay waits for it (see `land_window_picture`).
+    fn fetch_window(&mut self) {
+        let AppState::Capturing(ref overlay) = self.state else {
+            return;
+        };
+        let Some(fetching) = overlay.fetching else {
+            return;
+        };
+        let (tx, rx) = channel();
+        let wake = self.waker();
+        screen_mark::covered_window::fetch_in_background(fetching.window, move |picture| {
+            let _ = tx.send(picture);
+            wake();
+        });
+        self.window_fetch = Some((rx, Instant::now() + WINDOW_PICTURE_LIMIT));
+    }
+
+    /// Hand the overlay the window picture that arrived, or say none came
+    /// in time; then carry out what picking the window asked for. Returns
+    /// when to look again while still waiting.
+    fn land_window_picture(&mut self, event_loop: &ActiveEventLoop) -> Option<Instant> {
+        let (rx, until) = self.window_fetch.as_ref()?;
+        let picture = match rx.try_recv() {
+            Ok(picture) => picture,
+            Err(std::sync::mpsc::TryRecvError::Empty) if Instant::now() < *until => {
+                return Some(*until);
+            }
+            // Too late, or the worker ended without a word.
+            Err(_) => Err(screen_mark::covered_window::Refusal::NoFrame),
+        };
+        self.window_fetch = None;
+        let AppState::Capturing(overlay) = &mut self.state else {
+            return None;
+        };
+        let outcome = overlay.land_window(picture);
+        // The frozen screen under the window changed: draw it all again.
+        self.frame.invalidate();
+        self.present_all = true;
+        self.needs_redraw = true;
+        self.apply_outcome(event_loop, outcome);
+        None
     }
 
     /// Open the system colour picker, starting from a preset. The overlay
@@ -2357,6 +2419,11 @@ impl ApplicationHandler for App {
             wake = Some(wake.map_or(t, |w: Instant| w.min(t)));
         };
         if let Some(t) = blur_deadline {
+            wake_at(t);
+        }
+
+        // A covered window's own picture, for the overlay.
+        if let Some(t) = self.land_window_picture(event_loop) {
             wake_at(t);
         }
 

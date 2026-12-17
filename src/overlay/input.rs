@@ -8,6 +8,7 @@
 use winit::keyboard::{Key as WKey, PhysicalKey};
 use winit::window::CursorIcon;
 
+use crate::covered_window::{Refusal, WindowFrame};
 use crate::geometry::{Color, Point};
 use crate::keys::{self, Key, KeyId, KeyMap, Mods, Named};
 use crate::overlay::selection::{HitZone, Selection};
@@ -50,6 +51,9 @@ pub enum Outcome {
     /// Put the mouse pointer at this overlay position (an arrow key moved
     /// it by a pixel), then report the move with `on_cursor_moved`.
     MovePointer(Point),
+    /// Fetch the picked window's own picture (see `OverlayState::fetching`
+    /// and `covered_window`), then hand it to `land_window`.
+    FetchWindow,
 }
 
 /// One key press, as the overlay sees it.
@@ -131,8 +135,25 @@ impl OverlayState {
 
     /// A key went down.
     pub fn on_key(&mut self, input: &KeyInput, keymap: &KeyMap) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         let outcome = self.key_down(input, keymap);
         self.keep_on_canvas();
+        // Picking a window, a key that uses the capture (Enter, Ctrl+C,
+        // Ctrl+S, ...) takes the window under the pointer, like a click.
+        let uses_capture = matches!(
+            outcome,
+            Outcome::Copy
+                | Outcome::Save
+                | Outcome::Pin
+                | Outcome::Ocr
+                | Outcome::Upload
+                | Outcome::Send
+        );
+        if uses_capture && self.window_pick.is_some() && self.selection.is_some() {
+            return self.confirm_window(outcome);
+        }
         outcome
     }
 
@@ -259,7 +280,7 @@ impl OverlayState {
     /// drag works on the image again. A move already under way goes on
     /// until the button comes up.
     pub fn on_key_up(&mut self, input: &KeyInput) -> Outcome {
-        if input.logical != Some(Named::Space) || !self.space_held {
+        if self.fetching.is_some() || input.logical != Some(Named::Space) || !self.space_held {
             return Outcome::Nothing;
         }
         self.space_held = false;
@@ -591,6 +612,9 @@ impl OverlayState {
 
     /// The pointer moved to `pos` (overlay window pixels).
     pub fn on_cursor_moved(&mut self, pos: Point) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         let outcome = self.cursor_moved(pos);
         self.keep_on_canvas();
         outcome
@@ -613,14 +637,9 @@ impl OverlayState {
         }
 
         // Window capture: select the window under the pointer.
-        if let Some(rects) = &self.window_pick {
-            let x_off = self.screenshot.x_offset;
-            let y_off = self.screenshot.y_offset;
-            let hit = crate::window_detect::window_at_point(
-                rects,
-                pos.x as i32 + x_off,
-                pos.y as i32 + y_off,
-            );
+        if let Some(windows) = &self.window_pick {
+            let (x_off, y_off) = (self.screenshot.x_offset, self.screenshot.y_offset);
+            let hit = self.window_under_pointer().map(|i| windows[i].rect);
             let view = self.view;
             self.selection = hit.map(|(wx, wy, ww, wh)| {
                 let corner = view.to_image(Point::new((wx - x_off) as f32, (wy - y_off) as f32));
@@ -713,6 +732,9 @@ impl OverlayState {
 
     /// The left button went down at the last pointer position.
     pub fn on_mouse_down(&mut self) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         let outcome = self.mouse_down();
         self.keep_on_canvas();
         outcome
@@ -720,13 +742,14 @@ impl OverlayState {
 
     fn mouse_down(&mut self) -> Outcome {
         // Window capture: the click confirms the highlighted window.
-        if self.window_pick.take().is_some() {
+        if self.window_pick.is_some() {
             tracing::info!("Window captured");
-            return if self.selection.is_some() && self.finish_on_release {
+            let then = if self.selection.is_some() && self.finish_on_release {
                 Outcome::Copy
             } else {
                 Outcome::Redraw
             };
+            return self.confirm_window(then);
         }
 
         // Space held: this drag moves the image.
@@ -906,6 +929,9 @@ impl OverlayState {
 
     /// The left button came up at the last pointer position.
     pub fn on_mouse_up(&mut self) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         let outcome = self.mouse_up();
         self.keep_on_canvas();
         outcome
@@ -986,6 +1012,9 @@ impl OverlayState {
     /// The right button went down: a colour swatch opens the picker;
     /// anywhere else cancels the capture, unless a region is selected.
     pub fn on_right_click(&mut self) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         if let Some(button) = self.toolbar_hit(self.last_mouse_pos) {
             if let Some(ButtonAction::Color(i)) = BUTTONS.get(button).map(|d| d.action) {
                 return Outcome::PickColor(i);
@@ -1001,6 +1030,9 @@ impl OverlayState {
     /// The middle button went down: marking up an image, a drag with it
     /// moves the image.
     pub fn on_middle_down(&mut self) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         if !self.can_pan() || self.panning.is_some() {
             return Outcome::Nothing;
         }
@@ -1010,6 +1042,9 @@ impl OverlayState {
 
     /// The middle button came up.
     pub fn on_middle_up(&mut self) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         if self.panning != Some(Pan::Middle) {
             return Outcome::Nothing;
         }
@@ -1021,6 +1056,9 @@ impl OverlayState {
     /// the active tool draws. Marking up an image, Ctrl+wheel zooms
     /// instead, about the pointer.
     pub fn on_scroll(&mut self, lines: f32) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         if !lines.is_finite() || lines == 0.0 {
             return Outcome::Nothing;
         }
@@ -1095,6 +1133,78 @@ impl OverlayState {
                 &mut self.redo_stack,
                 UndoAction::Modify(idx, before),
             );
+        }
+    }
+
+    // ───────────────────────── window capture ─────────────────────────
+
+    /// The window under the pointer while picking, as an index into
+    /// `window_pick`.
+    fn window_under_pointer(&self) -> Option<usize> {
+        let windows = self.window_pick.as_ref()?;
+        let pos = self.last_mouse_pos;
+        crate::window_detect::window_at_point(
+            windows,
+            pos.x as i32 + self.screenshot.x_offset,
+            pos.y as i32 + self.screenshot.y_offset,
+        )
+    }
+
+    /// Picking a window: take the one under the pointer, then do `then`.
+    /// A window that another one covers is taken from its own picture
+    /// where the system can fetch it: `FetchWindow`, and `then` waits for
+    /// `land_window`. Any other window is the frozen screen, as it stands.
+    fn confirm_window(&mut self, then: Outcome) -> Outcome {
+        let Some(windows) = &self.window_pick else {
+            return then;
+        };
+        let wanted = self.window_under_pointer().filter(|&i| {
+            self.window_frames
+                && windows[i].handle != 0
+                && crate::window_detect::covered(windows, i)
+        });
+        match wanted {
+            Some(i) => {
+                self.fetching = Some(crate::state::Fetching {
+                    window: windows[i],
+                    then,
+                });
+                Outcome::FetchWindow
+            }
+            None => {
+                self.window_pick = None;
+                then
+            }
+        }
+    }
+
+    /// The picked window's own picture arrived, or why there is none. The
+    /// picture goes over the frozen screen where the window was, and what
+    /// the click or key that picked it does follows. Without one the frozen
+    /// screen stays, a note says why, and the overlay waits: a copy made
+    /// now would hold whatever covered the window.
+    pub fn land_window(&mut self, picture: Result<WindowFrame, Refusal>) -> Outcome {
+        let Some(fetching) = self.fetching.take() else {
+            return Outcome::Nothing;
+        };
+        self.window_pick = None;
+        let (x, y, w, h) = fetching.window.rect;
+        let fits = picture.and_then(|frame| {
+            if (frame.width as i64, frame.height as i64) == (w as i64, h as i64) {
+                Ok(frame)
+            } else {
+                Err(Refusal::OddSize)
+            }
+        });
+        match fits {
+            Ok(frame) => {
+                crate::covered_window::blend_into(&mut self.screenshot, &frame, (x, y));
+                fetching.then
+            }
+            Err(why) => {
+                self.show_toast(why.note(), 6000);
+                Outcome::Redraw
+            }
         }
     }
 
@@ -1267,6 +1377,9 @@ impl OverlayState {
 
     /// The mouse cursor for the pointer's current position.
     pub fn cursor_icon(&self) -> CursorIcon {
+        if self.fetching.is_some() {
+            return CursorIcon::Progress;
+        }
         if self.panning.is_some() {
             return CursorIcon::Grabbing;
         }

@@ -87,6 +87,19 @@ windows = { version = "0.58", features = [
     "Win32_System_Com",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
+    # Window capture of a covered window (src/capture/window_frame.rs): its
+    # own picture through Windows.Graphics.Capture and Direct3D 11.
+    "Foundation_Metadata",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
 ] }
 
 # Screen readers (src/access.rs): Settings and History described to UI

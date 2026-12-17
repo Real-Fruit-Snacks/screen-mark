@@ -6,6 +6,7 @@ pub mod cli;
 pub mod color_picker;
 pub mod config;
 pub mod countdown;
+pub mod covered_window;
 pub mod display;
 pub mod editor;
 pub mod export;

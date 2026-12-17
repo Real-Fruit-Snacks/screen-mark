@@ -375,9 +375,9 @@ fn a_toast_that_runs_out_between_two_renders_is_drawn_by_both() {
 fn also_when_a_window_is_being_picked() {
     session(11, 300, &Config::default(), |o| {
         o.window_pick = Some(vec![
-            (40, 30, 200, 150),
-            (10, 10, 400, 300),
-            (300, 200, 170, 150),
+            (40, 30, 200, 150).into(),
+            (10, 10, 400, 300).into(),
+            (300, 200, 170, 150).into(),
         ]);
     });
 }

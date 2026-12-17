@@ -3,12 +3,14 @@
 
 use screen_mark::capture::CapturedScreen;
 use screen_mark::config::Config;
+use screen_mark::covered_window::{Refusal, WindowFrame};
 use screen_mark::geometry::{Color, Point};
 use screen_mark::keys::{KeyMap, Mods, Named};
 use screen_mark::overlay::input::{KeyInput, Outcome};
 use screen_mark::overlay::selection::Selection;
 use screen_mark::state::OverlayState;
 use screen_mark::tools::{Annotation, ToolKind};
+use screen_mark::window_detect::DetectedWindow;
 use winit::window::CursorIcon;
 
 const W: u32 = 800;
@@ -461,7 +463,7 @@ fn the_wheel_sizes_what_the_active_tool_draws() {
 fn window_capture_selects_the_window_under_the_pointer() {
     let mut o = overlay();
     // Front to back: a small window over a large one.
-    o.window_pick = Some(vec![(200, 200, 100, 80), (50, 50, 600, 400)]);
+    o.window_pick = Some(vec![(200, 200, 100, 80).into(), (50, 50, 600, 400).into()]);
     o.on_cursor_moved(Point::new(230.0, 230.0));
     assert_eq!(
         o.selection.map(|s| (s.x, s.y, s.width, s.height)),
@@ -486,13 +488,250 @@ fn window_capture_follows_the_capture_offset() {
     let mut shot = capture();
     shot.x_offset = -400;
     let mut o = OverlayState::new(shot, &Config::default());
-    o.window_pick = Some(vec![(-300, 100, 200, 150)]);
+    o.window_pick = Some(vec![(-300, 100, 200, 150).into()]);
     o.on_cursor_moved(Point::new(150.0, 120.0));
     assert_eq!(
         o.selection.map(|s| (s.x, s.y)),
         Some((100.0, 100.0)),
         "screen x -300 is overlay x 100"
     );
+}
+
+// ───────────── window capture of a covered window ─────────────
+
+/// Picking, front to back: a small window over a large one, on a system
+/// that can fetch a window's own picture.
+fn picking_covered() -> OverlayState {
+    let mut o = overlay();
+    o.window_pick = Some(vec![
+        DetectedWindow {
+            rect: (200, 200, 100, 80),
+            handle: 0x10,
+            pid: 7,
+            caption: true,
+        },
+        DetectedWindow {
+            rect: (50, 50, 600, 400),
+            handle: 0x20,
+            pid: 7,
+            caption: true,
+        },
+    ]);
+    o.window_frames = true;
+    o
+}
+
+/// The large window's own picture: one colour all over.
+fn large_window_picture() -> WindowFrame {
+    WindowFrame {
+        width: 600,
+        height: 400,
+        pixels: [1, 2, 3, 255].repeat(600 * 400),
+    }
+}
+
+fn pixel_at(o: &OverlayState, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * o.screenshot.width + x) * 4) as usize;
+    o.screenshot.pixels[i..i + 4].try_into().unwrap()
+}
+
+#[test]
+fn a_covered_window_is_fetched_before_anything_uses_it() {
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(o.on_mouse_down(), Outcome::FetchWindow);
+    let fetching = o.fetching.as_ref().expect("fetching");
+    assert_eq!(fetching.window.handle, 0x20);
+    assert_eq!(fetching.then, Outcome::Redraw);
+    assert_eq!(o.cursor_icon(), CursorIcon::Progress);
+    let status = o.snapshot().status.unwrap();
+    assert!(status.starts_with("Capturing the window"), "{status}");
+}
+
+#[test]
+fn input_waits_while_the_picture_is_on_its_way() {
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    let picked = o.selection;
+    assert_eq!(o.on_mouse_up(), Outcome::Nothing);
+    assert_eq!(
+        o.on_cursor_moved(Point::new(230.0, 230.0)),
+        Outcome::Nothing
+    );
+    assert_eq!(
+        o.selection, picked,
+        "the outline stays on the picked window"
+    );
+    assert_eq!(o.on_mouse_down(), Outcome::Nothing);
+    assert_eq!(o.on_mouse_up(), Outcome::Nothing);
+    assert_eq!(key(&mut o, KeyInput::named(Named::Enter)), Outcome::Nothing);
+    assert_eq!(
+        key(&mut o, KeyInput::named(Named::Escape)),
+        Outcome::Nothing
+    );
+    assert_eq!(
+        key(&mut o, KeyInput::typed("s").with(Mods::CTRL)),
+        Outcome::Nothing
+    );
+    assert_eq!(key(&mut o, KeyInput::named(Named::Right)), Outcome::Nothing);
+    assert_eq!(
+        o.on_key_up(&KeyInput::named(Named::Space)),
+        Outcome::Nothing
+    );
+    assert_eq!(o.on_scroll(1.0), Outcome::Nothing);
+    assert_eq!(o.on_right_click(), Outcome::Nothing);
+    assert_eq!(o.on_middle_down(), Outcome::Nothing);
+    assert_eq!(o.on_middle_up(), Outcome::Nothing);
+    assert_eq!(o.set_preedit("x"), Outcome::Nothing);
+    assert_eq!(o.insert_text("x"), Outcome::Nothing);
+    assert_eq!(
+        o.request(screen_mark::access::Request::Press(0)),
+        Outcome::Nothing
+    );
+    assert!(o.annotations.is_empty());
+    assert!(o.fetching.is_some(), "still waiting");
+}
+
+#[test]
+fn the_picture_lands_where_the_window_was_and_the_click_carries_on() {
+    let mut o = picking_covered();
+    let around = pixel_at(&o, 40, 40);
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Redraw);
+    assert!(o.fetching.is_none());
+    assert!(o.window_pick.is_none(), "the markup tools take over");
+    // Where the small window covered it, and where nothing did.
+    assert_eq!(pixel_at(&o, 250, 250), [1, 2, 3, 255]);
+    assert_eq!(pixel_at(&o, 50, 50), [1, 2, 3, 255]);
+    assert_eq!(pixel_at(&o, 649, 449), [1, 2, 3, 255]);
+    assert_eq!(pixel_at(&o, 40, 40), around, "outside the window");
+    assert_eq!(pixel_at(&o, 650, 100), [138, 100, 0, 255]);
+    assert_eq!(o.toast_message, None);
+    assert_eq!(
+        o.selection.map(|s| (s.x, s.y, s.width, s.height)),
+        Some((50.0, 50.0, 600.0, 400.0))
+    );
+    // Input works again.
+    assert_eq!(o.on_scroll(1.0), Outcome::Redraw);
+}
+
+#[test]
+fn copy_as_soon_as_drawn_copies_once_the_picture_has_landed() {
+    let mut o = picking_covered();
+    o.finish_on_release = true;
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(o.on_mouse_down(), Outcome::FetchWindow);
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Copy);
+    assert_eq!(pixel_at(&o, 250, 250), [1, 2, 3, 255]);
+}
+
+#[test]
+fn keys_that_use_the_capture_fetch_a_covered_window_first() {
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(
+        key(&mut o, KeyInput::named(Named::Enter)),
+        Outcome::FetchWindow
+    );
+    assert_eq!(o.fetching.as_ref().map(|f| f.then), Some(Outcome::Copy));
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Copy);
+
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(
+        key(&mut o, KeyInput::typed("s").with(Mods::CTRL)),
+        Outcome::FetchWindow
+    );
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Save);
+}
+
+#[test]
+fn a_refused_window_keeps_the_frozen_pixels_says_why_and_waits() {
+    let mut o = picking_covered();
+    o.finish_on_release = true;
+    let before = o.screenshot.pixels.clone();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    // The copy is not made: the picture isn't what was asked for, so the
+    // overlay stays open with a note.
+    assert_eq!(o.land_window(Err(Refusal::Protected)), Outcome::Redraw);
+    assert_eq!(o.screenshot.pixels, before);
+    assert_eq!(o.toast_message, Some(Refusal::Protected.note()));
+    assert!(o.fetching.is_none());
+    assert!(o.window_pick.is_none());
+    assert_eq!(o.selection.map(|s| s.width), Some(600.0));
+    assert_eq!(key(&mut o, KeyInput::named(Named::Enter)), Outcome::Copy);
+}
+
+#[test]
+fn a_picture_of_the_wrong_size_is_not_used() {
+    let mut o = picking_covered();
+    let before = o.screenshot.pixels.clone();
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    let small = WindowFrame {
+        width: 10,
+        height: 10,
+        pixels: vec![0; 400],
+    };
+    assert_eq!(o.land_window(Ok(small)), Outcome::Redraw);
+    assert_eq!(o.screenshot.pixels, before);
+    assert_eq!(o.toast_message, Some(Refusal::OddSize.note()));
+}
+
+#[test]
+fn a_picture_that_arrives_with_nothing_waiting_is_dropped() {
+    let mut o = picking_covered();
+    let before = o.screenshot.pixels.clone();
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Nothing);
+    assert_eq!(o.screenshot.pixels, before);
+    assert!(o.window_pick.is_some());
+}
+
+#[test]
+fn a_window_nothing_covers_is_taken_from_the_frozen_screen_at_once() {
+    let mut o = picking_covered();
+    // The small window, in front.
+    o.on_cursor_moved(Point::new(230.0, 230.0));
+    assert_eq!(o.on_mouse_down(), Outcome::Redraw);
+    assert!(o.fetching.is_none());
+    assert!(o.window_pick.is_none());
+
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(230.0, 230.0));
+    assert_eq!(key(&mut o, KeyInput::named(Named::Enter)), Outcome::Copy);
+    assert!(o.window_pick.is_none());
+}
+
+#[test]
+fn without_window_pictures_a_covered_window_is_taken_from_the_frozen_screen() {
+    // Linux, or Windows before 10 version 2004.
+    let mut o = picking_covered();
+    o.window_frames = false;
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(o.on_mouse_down(), Outcome::Redraw);
+    assert!(o.fetching.is_none());
+
+    // A window with no handle can't be asked either.
+    let mut o = overlay();
+    o.window_frames = true;
+    o.window_pick = Some(vec![(200, 200, 100, 80).into(), (50, 50, 600, 400).into()]);
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    assert_eq!(o.on_mouse_down(), Outcome::Redraw);
+}
+
+#[test]
+fn keys_with_no_window_under_the_pointer_leave_the_picker_as_it_was() {
+    let mut o = picking_covered();
+    o.on_cursor_moved(Point::new(10.0, 10.0));
+    assert_eq!(
+        key(&mut o, KeyInput::typed("c").with(Mods::CTRL)),
+        Outcome::Copy
+    );
+    assert!(o.fetching.is_none());
+    assert!(o.window_pick.is_some());
 }
 
 // ───────────── the cursor ─────────────
@@ -962,7 +1201,7 @@ fn the_magnifier_shows_only_while_a_region_is_being_placed() {
 #[test]
 fn arrows_move_the_pointer_while_a_window_is_being_picked() {
     let mut o = overlay();
-    o.window_pick = Some(vec![(50, 50, 600, 400)]);
+    o.window_pick = Some(vec![(50, 50, 600, 400).into()]);
     o.on_cursor_moved(Point::new(60.0, 60.0));
     assert!(
         o.selection.is_some(),
