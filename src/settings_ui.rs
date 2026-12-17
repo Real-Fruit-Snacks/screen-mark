@@ -57,6 +57,13 @@ const SIGNING_NOTE: &str = "Every signed file carries this computer's public key
     changed since it was saved, not who saved it. PNG, WebP and BMP only; JPEG files and \
     copies are never signed.";
 
+/// What Settings says beside the check for secrets, and what a screen
+/// reader hears with it.
+const SECRET_NOTE: &str = "Before Copy, Save, Pin, Upload or Send, text recognition reads \
+    the capture on this computer and warns about what looks like a key, token, password, \
+    card number or email address. The screenshot hotkeys, Copy as soon as a region is \
+    drawn, the command line and History aren't checked.";
+
 /// Color choices available in settings (name, R, G, B).
 const COLOR_CHOICES: &[(&str, u8, u8, u8)] = &[
     ("red", 0xff, 0x5c, 0x6c),
@@ -105,6 +112,7 @@ pub enum Action {
     ToggleCopyAlsoSaves,
     ToggleAskWhere,
     ToggleSigning,
+    ToggleSecretCheck,
     BrowseDir,
     DefaultDir,
     BrowseUpdateDir,
@@ -565,6 +573,7 @@ impl SettingsView {
             }
             Action::ToggleCopyAlsoSaves => g.copy_also_saves = !g.copy_also_saves,
             Action::ToggleSigning => g.sign_saved_captures = !g.sign_saved_captures,
+            Action::ToggleSecretCheck => g.check_for_secrets = !g.check_for_secrets,
             Action::ToggleAskWhere => {
                 let now = self.config.ask_where_to_save();
                 self.config.general.ask_where_to_save = Some(!now);
@@ -1401,6 +1410,23 @@ impl SettingsView {
         y += 34.0;
 
         // Below the fold: the page scrolls to it.
+        section(p, y, "Secrets");
+        y += 22.0;
+        let check = self.config.general.check_for_secrets;
+        self.checkbox(
+            p,
+            y,
+            "Check for secrets before a capture leaves",
+            check,
+            Action::ToggleSecretCheck,
+        );
+        y += 28.0;
+        for line in wrap(SECRET_NOTE, 12.0, WIN_W as f32 - LEFT * 2.0) {
+            label(p, LEFT, y, &line, 12.0, crate::theme::text_muted());
+            y += 16.0;
+        }
+        y += 18.0;
+
         section(p, y, "Signed captures");
         y += 22.0;
         let sign = self.config.general.sign_saved_captures;
@@ -1888,6 +1914,7 @@ fn spoken_label(action: Action, drawn: &str) -> String {
         Action::UpdatesFromGitHub => "Update from GitHub".to_string(),
         Action::ToggleToolbar(_) => format!("Show {drawn} on the toolbar"),
         Action::ToggleSigning => format!("{drawn}. {SIGNING_NOTE}"),
+        Action::ToggleSecretCheck => format!("{drawn}. {SECRET_NOTE}"),
         _ => drawn.to_string(),
     }
 }
