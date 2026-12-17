@@ -61,7 +61,7 @@ name = ""
 
 ## Logs
 
-The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data, starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
+The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data or text OCR read, starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
 
 ## Signing Key
 
@@ -73,6 +73,8 @@ With `sign_saved_captures` on, the first signed save makes a key: `signing-key.p
 - `src/tools/` — one file per annotation tool.
 - `src/overlay/` — selection UI, rendering, and keyboard/mouse input (`input.rs`).
 - `src/state.rs` — annotation command stack that undo and redo replay.
+- `src/ocr/` — OCR with word positions: the Windows engine, Tesseract on Linux, and reading big images in tiles.
+- `src/scan.rs` — finds keys, tokens, passwords, card numbers and email addresses in OCR's words.
 - `src/update/` — Ed25519-signed release updater.
 - `src/signing.rs` — signed captures and `screen-mark verify`; the format is in [SIGNING.md](SIGNING.md).
 - `docs/` — the [project website](https://real-fruit-snacks.github.io/screen-mark/), deployed by `pages.yml` on every push to `main` (`.gitlab-ci.yml` mirrors it for air-gapped hosting).

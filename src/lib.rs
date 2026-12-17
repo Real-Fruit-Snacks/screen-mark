@@ -24,6 +24,7 @@ pub mod ocr;
 pub mod overlay;
 pub mod pin;
 pub mod renderer;
+pub mod scan;
 pub mod scroll_input;
 pub mod send;
 pub mod settings_ui;
