@@ -1,15 +1,51 @@
 //! Window detection for "Capture Window" mode.
 //!
-//! Enumerates all visible, non-minimised windows and returns their screen-space
-//! rectangles in front-to-back Z-order. screen-mark's own windows are excluded by
-//! comparing the owning process id against ours.
+//! Enumerates all visible, non-minimised windows and returns them in
+//! front-to-back Z-order: where each one is, its handle, the process that
+//! owns it and whether it has a title bar. screen-mark's own windows
+//! (pins, Settings, History) are in the list, so a pin in front of a
+//! window counts as covering it, but the picker never selects them.
 
 /// A screen-space rectangle: (x, y, width, height).
 pub type WinRect = (i32, i32, i32, i32);
 
-/// Return visible window rects in Z-order (front-to-back).
+/// A window on screen when the overlay opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetectedWindow {
+    /// Its visible frame in virtual-desktop pixels: the DWM extended frame
+    /// bounds, or the window rectangle where DWM gives none.
+    pub rect: WinRect,
+    /// Its handle (an `HWND` on Windows); 0 when there is none.
+    pub handle: isize,
+    /// The process that owns it.
+    pub pid: u32,
+    /// It has a title bar (`WS_CAPTION`): a window of its own, not a menu,
+    /// tooltip or drop-down list.
+    pub caption: bool,
+}
+
+impl DetectedWindow {
+    /// One of screen-mark's own windows.
+    pub fn is_own(&self) -> bool {
+        self.pid == std::process::id()
+    }
+}
+
+/// A window known only by where it is.
+impl From<WinRect> for DetectedWindow {
+    fn from(rect: WinRect) -> Self {
+        Self {
+            rect,
+            handle: 0,
+            pid: 0,
+            caption: true,
+        }
+    }
+}
+
+/// The visible windows, front to back.
 #[cfg(target_os = "windows")]
-pub fn enumerate_window_rects() -> Vec<WinRect> {
+pub fn enumerate_windows() -> Vec<DetectedWindow> {
     use windows::Win32::Foundation::*;
     use windows::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -19,20 +55,17 @@ pub fn enumerate_window_rects() -> Vec<WinRect> {
     unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
         // SAFETY: EnumWindows invokes this callback synchronously on the calling
         // thread, so the mutable reference is unique for the duration of the call.
-        // The pointer originates from a live `&mut Vec<WinRect>` in `enumerate_window_rects`.
-        let rects = &mut *(lparam.0 as *mut Vec<WinRect>);
+        // The pointer originates from a live `&mut Vec<DetectedWindow>` in
+        // `enumerate_windows`.
+        let found = &mut *(lparam.0 as *mut Vec<DetectedWindow>);
 
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
                 return BOOL(1);
             }
 
-            // Skip our own windows (overlay, pins, settings, history) by PID.
             let mut pid: u32 = 0;
             let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == std::process::id() {
-                return BOOL(1);
-            }
 
             // Skip cloaked windows: UWP apps keep invisible "visible" windows
             // around that would otherwise be selectable but show nothing.
@@ -64,33 +97,66 @@ pub fn enumerate_window_rects() -> Vec<WinRect> {
             let h = rect.bottom - rect.top;
             // Skip tiny/invisible windows
             if w > 1 && h > 1 {
-                rects.push((rect.left, rect.top, w, h));
+                let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                found.push(DetectedWindow {
+                    rect: (rect.left, rect.top, w, h),
+                    handle: hwnd.0 as isize,
+                    pid,
+                    caption: style & WS_CAPTION.0 == WS_CAPTION.0,
+                });
             }
         }
 
         BOOL(1) // continue enumeration
     }
 
-    let mut rects: Vec<WinRect> = Vec::new();
+    let mut found: Vec<DetectedWindow> = Vec::new();
 
     unsafe {
         let _ = EnumWindows(
             Some(enum_callback),
-            LPARAM(&mut rects as *mut Vec<WinRect> as isize),
+            LPARAM(&mut found as *mut Vec<DetectedWindow> as isize),
         );
     }
 
-    rects
-}
-
-/// Find the front-most window rect that contains the given screen-space point.
-pub fn window_at_point(rects: &[WinRect], screen_x: i32, screen_y: i32) -> Option<WinRect> {
-    rects.iter().copied().find(|&(wx, wy, ww, wh)| {
-        screen_x >= wx && screen_x < wx + ww && screen_y >= wy && screen_y < wy + wh
-    })
+    found
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn enumerate_window_rects() -> Vec<WinRect> {
+pub fn enumerate_windows() -> Vec<DetectedWindow> {
     Vec::new()
+}
+
+/// The front-most window under the given screen-space point, as an index
+/// into `windows`. screen-mark's own windows are passed over.
+pub fn window_at_point(windows: &[DetectedWindow], screen_x: i32, screen_y: i32) -> Option<usize> {
+    windows.iter().position(|w| {
+        let (wx, wy, ww, wh) = w.rect;
+        !w.is_own() && screen_x >= wx && screen_x < wx + ww && screen_y >= wy && screen_y < wy + wh
+    })
+}
+
+/// Whether two rectangles share at least one pixel.
+pub fn overlaps(a: WinRect, b: WinRect) -> bool {
+    let (ax, ay, aw, ah) = a;
+    let (bx, by, bw, bh) = b;
+    ax < bx.saturating_add(bw)
+        && bx < ax.saturating_add(aw)
+        && ay < by.saturating_add(bh)
+        && by < ay.saturating_add(ah)
+}
+
+/// Whether a window in front of `windows[index]` overlaps it, so the frozen
+/// screen shows something else over part of it. Its own menus, tooltips
+/// and drop-down lists don't count: they are windows of the same process
+/// without a title bar, and the frozen screen is the only picture that
+/// has them.
+pub fn covered(windows: &[DetectedWindow], index: usize) -> bool {
+    let Some(picked) = windows.get(index) else {
+        return false;
+    };
+    windows[..index].iter().any(|front| {
+        let its_own_popup = !front.caption && front.pid == picked.pid && front.pid != 0;
+        !its_own_popup && overlaps(front.rect, picked.rect)
+    })
 }

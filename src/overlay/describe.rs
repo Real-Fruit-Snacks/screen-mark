@@ -80,7 +80,9 @@ impl OverlayState {
 
     /// Where things stand, and the keys that move them on.
     fn status(&self) -> String {
-        let mut s = if self.window_pick.is_some() {
+        let mut s = if self.fetching.is_some() {
+            "Capturing the window.".to_string()
+        } else if self.window_pick.is_some() {
             "Point at a window and click to capture it. Escape cancels.".to_string()
         } else if self.is_selecting || self.drag_zone.is_some() {
             "Selecting.".to_string()
@@ -149,6 +151,9 @@ impl OverlayState {
     /// Carry out a screen reader's request on control `index` of
     /// `snapshot`: pressing a button does what clicking it does.
     pub fn request(&mut self, request: Request) -> Outcome {
+        if self.fetching.is_some() {
+            return Outcome::Nothing;
+        }
         match request {
             Request::Press(index) => match self.visible_buttons.get(index) {
                 Some(&button) if self.toolbar().is_some() => self.press_button(button),
