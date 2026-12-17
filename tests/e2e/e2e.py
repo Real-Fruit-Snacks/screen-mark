@@ -866,7 +866,7 @@ def tray_menu(app, index):
 
 
 def open_settings_from_tray(app):
-    tray_menu(app, 13)  # Settings
+    tray_menu(app, 14)  # Settings (after "Scrolling capture", shown on X11)
     sw = wait_for(lambda: windows("Screen Mark Settings"), 5, what="settings window")[0]
     sh("xdotool", "windowactivate", "--sync", sw, check=False)
     sh("xdotool", "windowfocus", "--sync", sw, check=False)

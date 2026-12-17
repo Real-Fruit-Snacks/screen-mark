@@ -31,6 +31,7 @@ use screen_mark::overlay::hold::{self, Output, Step};
 use screen_mark::overlay::input::{KeyInput, Outcome as OverlayOutcome};
 use screen_mark::pin::{PinEvent, PinnedWindow};
 use screen_mark::renderer::{render_frame, to_window_pixels, Area, Frame};
+use screen_mark::scroll_session;
 use screen_mark::settings_ui::{Outcome, SettingsView, SettingsWindow, Tab};
 use screen_mark::signing;
 use screen_mark::state::{AppState, OverlayState};
@@ -38,6 +39,8 @@ use screen_mark::toast::{self, Click, Kind, Spec, Toast};
 use screen_mark::tray::{self, TrayEvent, TrayHandle};
 use screen_mark::update::{self, Check, Release, Source, Version};
 use screen_mark::window_detect;
+
+mod scrolling_app;
 
 /// A window's software-rendered surface.
 type Surface = softbuffer::Surface<Arc<Window>, Arc<Window>>;
@@ -108,6 +111,8 @@ struct App {
     exit_code: i32,
     /// What the countdown starts when it reaches 0.
     countdown_kind: CaptureKind,
+    /// `capture --scroll`: what to do with the scrolling capture.
+    scroll_cli: Option<scrolling_app::ScrollCli>,
     /// Images read on a worker thread (a file, a History capture), to mark
     /// up, with the name the save dialog suggests.
     opened_tx: Sender<Opened>,
@@ -244,6 +249,9 @@ enum Startup {
     Grab(u32),
     /// `screen-mark edit`: mark up this image.
     Edit(Box<screen_mark::history::Editable>, Option<String>),
+    /// `screen-mark capture --scroll`: pick the area of a scrolling capture,
+    /// after a countdown of this many seconds.
+    Scroll(u32, scrolling_app::ScrollCli),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +266,8 @@ enum CaptureKind {
     LastRegion,
     /// `capture --clipboard` / `--save` after a countdown (see `cli_grab`).
     CliGrab,
+    /// Open the overlay to pick the area of a scrolling capture.
+    Scroll,
 }
 
 impl App {
@@ -325,6 +335,7 @@ impl App {
             cli_grab: None,
             exit_code: 0,
             countdown_kind: CaptureKind::Region,
+            scroll_cli: None,
             opened_tx,
             opened_rx,
             startup_notified: false,
@@ -348,13 +359,12 @@ impl App {
     /// registered is reported (popup, Settings shows why); it no longer
     /// silently falls back to a default.
     fn apply_hotkeys(&mut self, event_loop: &ActiveEventLoop, announce: bool) {
-        let wanted: Vec<(KeyId, String)> = KeyId::GLOBALS
-            .iter()
-            .map(|id| (*id, self.config.binding(*id)))
-            .collect();
+        // A scrolling capture's keys stay registered while one runs.
+        let wanted = self.wanted_hotkeys();
         self.hotkeys.apply(&wanted);
         let problems: Vec<(KeyId, String)> = wanted
             .iter()
+            .filter(|(id, _)| KeyId::GLOBALS.contains(id))
             .filter_map(|(id, raw)| {
                 self.hotkeys
                     .status(*id)
@@ -366,7 +376,8 @@ impl App {
             let title = match problems.as_slice() {
                 [(KeyId::Region, _)] => "Region hotkey isn't working",
                 [(KeyId::Screenshot, _)] => "Screenshot hotkey isn't working",
-                [(_, _)] => "Last-region hotkey isn't working",
+                [(KeyId::LastRegion, _)] => "Last-region hotkey isn't working",
+                [(KeyId::ScrollCapture, _)] => "Scrolling capture hotkey isn't working",
                 _ => "Hotkeys aren't working",
             };
             let detail = problems
@@ -381,7 +392,10 @@ impl App {
         } else if announce {
             let mut parts = Vec::new();
             // The popup has room for two; the tray menu shows the third.
-            for (id, raw) in wanted.iter().filter(|(id, _)| *id != KeyId::LastRegion) {
+            for (id, raw) in wanted
+                .iter()
+                .filter(|(id, _)| matches!(id, KeyId::Region | KeyId::Screenshot))
+            {
                 if self.hotkeys.status(*id) == Status::Active {
                     let what = if *id == KeyId::Region {
                         "region"
@@ -417,6 +431,7 @@ impl App {
                 &self.config.hotkey.region,
                 &self.config.hotkey.screenshot,
                 &self.config.hotkey.last_region,
+                &self.config.hotkey.scroll_capture,
             );
         }
     }
@@ -427,6 +442,9 @@ impl App {
         let mode = self.config.notification_mode();
         let is_error = spec.kind == Kind::Error;
         if mode == screen_mark::config::NotificationMode::Off && !is_error {
+            return;
+        }
+        if self.hold_popup(&spec, monitor) {
             return;
         }
         if mode == screen_mark::config::NotificationMode::System && !is_error {
@@ -449,6 +467,9 @@ impl App {
 
     /// Show a popup, whatever the `notifications` setting says.
     fn popup(&mut self, event_loop: &ActiveEventLoop, spec: Spec, monitor: Option<Monitor>) {
+        if self.hold_popup(&spec, monitor) {
+            return;
+        }
         let monitor = monitor.or_else(pointer_monitor);
         // Replace any popup already up.
         self.toast = None;
@@ -620,6 +641,7 @@ impl App {
                 self.restart_handled = true;
                 let busy = self.overlay_window.is_some()
                     || self.countdown.is_some()
+                    || self.scrolling()
                     || !self.capture_at.is_empty()
                     || !self.pinned_windows.is_empty()
                     || self.settings_window.is_some()
@@ -690,9 +712,10 @@ impl App {
         kind: CaptureKind,
         delay: Duration,
     ) {
-        // The overlay or a delayed-capture countdown is on screen: a second
-        // capture now would either be lost behind it or contain it.
-        if self.overlay_window.is_some() || self.countdown.is_some() {
+        // The overlay, a delayed-capture countdown or a scrolling capture is
+        // on screen: a second capture now would either be lost behind it or
+        // contain it.
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
             tracing::info!("A capture is already in progress, ignoring {kind:?}");
             return;
         }
@@ -722,6 +745,7 @@ impl App {
             CaptureKind::Screenshot => self.do_screenshot(event_loop),
             CaptureKind::LastRegion => self.do_last_region(event_loop),
             CaptureKind::CliGrab => self.do_cli_grab(event_loop),
+            CaptureKind::Scroll => self.pick_scroll_area(event_loop),
         }
     }
 
@@ -886,7 +910,7 @@ impl App {
     /// Grab the desktop and open the overlay on it, in window-capture mode
     /// if `pick_window`. A failure at any step is reported in a popup.
     fn trigger_capture(&mut self, event_loop: &ActiveEventLoop, pick_window: bool) {
-        if self.overlay_window.is_some() {
+        if self.overlay_window.is_some() || self.scrolling() {
             tracing::info!("Overlay already open, ignoring capture trigger");
             return;
         }
@@ -961,7 +985,7 @@ impl App {
 
     /// Count down `secs` seconds on screen, then start `kind`.
     fn start_countdown(&mut self, event_loop: &ActiveEventLoop, secs: u32, kind: CaptureKind) {
-        if self.overlay_window.is_some() || self.countdown.is_some() {
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
             tracing::info!("A capture is already in progress, ignoring the countdown");
             return;
         }
@@ -988,6 +1012,7 @@ impl App {
                 clipboard,
                 save.as_deref(),
                 self.config.general.sign_saved_captures,
+                signing::Source::Screen,
             ),
             Err(e) => {
                 eprintln!("Capture failed: {e}");
@@ -1033,7 +1058,7 @@ impl App {
         image: screen_mark::history::Editable,
         name: Option<String>,
     ) {
-        if self.overlay_window.is_some() || self.countdown.is_some() {
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
             let spec = Spec::new(
                 Kind::Info,
                 "Finish the capture that is open first",
@@ -1353,7 +1378,7 @@ impl App {
         };
         let suggested = match &self.state {
             AppState::Capturing(o) => o.source_name.clone(),
-            AppState::Idle => None,
+            AppState::Idle | AppState::Scrolling(_) => None,
         };
         self.remember_region();
         let history = self.config.general.history_enabled;
@@ -1616,6 +1641,7 @@ impl App {
                     self.request_capture_in(event_loop, CaptureKind::LastRegion, menu_gone)
                 }
                 Item::Window => self.request_capture_in(event_loop, CaptureKind::Window, menu_gone),
+                Item::Scroll => self.request_capture_in(event_loop, CaptureKind::Scroll, menu_gone),
                 Item::Delay(secs) => self.start_countdown(event_loop, secs, CaptureKind::Region),
                 Item::EditFile => self.pick_image_to_edit(),
                 Item::EditClipboard => match screen_mark::editor::from_clipboard() {
@@ -1770,6 +1796,7 @@ impl App {
             OverlayOutcome::Ocr => self.do_ocr(),
             OverlayOutcome::Upload => self.output(event_loop, Output::Upload),
             OverlayOutcome::Send => self.output(event_loop, Output::Send),
+            OverlayOutcome::Scroll => self.start_scrolling(event_loop),
             OverlayOutcome::PickColor(preset) => self.pick_color(preset),
             OverlayOutcome::MovePointer(to) => {
                 // An arrow key moved the pointer by a pixel. Tell the
@@ -1998,6 +2025,14 @@ impl ApplicationHandler for App {
                 self.start_countdown(event_loop, secs, CaptureKind::CliGrab)
             }
             Some(Startup::Edit(image, name)) => self.open_editor(event_loop, *image, name),
+            Some(Startup::Scroll(secs, options)) => {
+                self.scroll_cli = Some(options);
+                if secs == 0 {
+                    self.run_capture(event_loop, CaptureKind::Scroll);
+                } else {
+                    self.start_countdown(event_loop, secs, CaptureKind::Scroll);
+                }
+            }
         }
     }
 
@@ -2275,6 +2310,12 @@ impl ApplicationHandler for App {
             }
         }
 
+        // A scrolling capture's frame and controls.
+        if self.scroll_owns(_window_id) {
+            self.scroll_window_event(_event_loop, _window_id, event);
+            return;
+        }
+
         // Check if event is for the overlay window
         if let Some(ref overlay_win) = self.overlay_window {
             if overlay_win.id() != _window_id {
@@ -2490,6 +2531,16 @@ impl ApplicationHandler for App {
                     tracing::info!("Last-region hotkey pressed");
                     self.request_capture(event_loop, CaptureKind::LastRegion);
                 }
+                Some(KeyId::ScrollCapture) => {
+                    tracing::info!("Scrolling capture hotkey pressed");
+                    self.scroll_hotkey(event_loop);
+                }
+                Some(KeyId::ScrollFinish) => {
+                    self.scroll_command(event_loop, scroll_session::Command::Finish)
+                }
+                Some(KeyId::ScrollCancel) => {
+                    self.scroll_command(event_loop, scroll_session::Command::Cancel)
+                }
                 _ => {}
             }
         }
@@ -2580,6 +2631,11 @@ impl ApplicationHandler for App {
             }
         }
 
+        // A scrolling capture's progress and end.
+        if let Some(t) = self.poll_scrolling(event_loop) {
+            wake_at(t);
+        }
+
         // The popup closes itself.
         if let Some(until) = self.toast.as_ref().map(|t| t.until()) {
             if Instant::now() >= until {
@@ -2606,10 +2662,12 @@ impl ApplicationHandler for App {
             && self.startup.is_none()
             && self.countdown.is_none()
             && self.overlay_window.is_none()
+            && !self.scrolling()
             && self.jobs_pending == 0
             && self.toast.is_none()
             && self.capture_at.is_empty()
         {
+            self.scroll_cli_unused();
             event_loop.exit();
             return;
         }
@@ -2639,6 +2697,7 @@ impl ApplicationHandler for App {
         // was read for one (a CJK file name in a popup) can go.
         if self.toast.is_none()
             && self.overlay_window.is_none()
+            && !self.scrolling()
             && self.settings_window.is_none()
             && self.history_window.is_none()
         {
@@ -2772,6 +2831,7 @@ fn cli_output(
     clipboard: bool,
     save: Option<&str>,
     sign: bool,
+    source: signing::Source,
 ) -> i32 {
     // --clipboard and --save are independent; both can be given at once.
     if clipboard {
@@ -2789,8 +2849,7 @@ fn cli_output(
         }
     }
     if let Some(path) = save {
-        let request = sign
-            .then(|| signing::Request::whole(signing::Source::Screen, screen.width, screen.height));
+        let request = sign.then(|| signing::Request::whole(source, screen.width, screen.height));
         let written = export::write_image(
             std::path::Path::new(path),
             screen.pixels.clone(),
@@ -2844,10 +2903,35 @@ fn run_cli_capture(clipboard: bool, save: Option<String>, delay: u64) {
         clipboard,
         save.as_deref(),
         config.general.sign_saved_captures,
+        signing::Source::Screen,
     );
     if code != 0 {
         std::process::exit(code);
     }
+}
+
+/// `screen-mark capture --scroll`: pick an area and scroll it. The stitched
+/// image opens in the editor, or with `--clipboard` / `--save` goes there
+/// instead. `--delay` counts down before the screen is frozen to pick the
+/// area.
+fn run_cli_scroll(clipboard: bool, save: Option<String>, delay: u64, auto: bool) {
+    if let Err(e) = screen_mark::scroll_input::availability() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+    let delay = u32::try_from(delay).unwrap_or(u32::MAX);
+    let config = Config::load();
+    export::set_file_name(&config.general.file_name);
+    if delay > 0 {
+        println!("Picking the area in {delay} seconds...");
+    }
+    let options = scrolling_app::ScrollCli {
+        auto,
+        clipboard,
+        save,
+    };
+    let code = run_cli_app(config, Startup::Scroll(delay, options), None);
+    std::process::exit(code);
 }
 
 /// `screen-mark edit [FILE]`: mark up an image file, or the image on the
@@ -3054,8 +3138,14 @@ fn main() {
             clipboard,
             save,
             delay,
+            scroll,
+            auto,
         }) => {
-            run_cli_capture(clipboard, save, delay);
+            if scroll {
+                run_cli_scroll(clipboard, save, delay, auto);
+            } else {
+                run_cli_capture(clipboard, save, delay);
+            }
         }
         Some(Commands::Edit { file }) => run_cli_edit(file),
         Some(Commands::Verify {
