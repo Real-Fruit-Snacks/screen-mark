@@ -104,7 +104,8 @@ pub struct OverlayState {
     /// In-overlay toast notification (visible on top of the overlay)
     pub toast_message: Option<String>,
     pub toast_until: Option<std::time::Instant>,
-    /// Upload confirmation — true means "user confirmed, proceed"
+    /// Upload's own confirmation is showing: the next press of Upload, after
+    /// a moment, uploads (see `overlay::hold`).
     pub upload_confirmed: bool,
     /// Visible toolbar button indices (into `toolbar::BUTTONS`), computed from ToolbarConfig.
     pub visible_buttons: Vec<usize>,
@@ -137,6 +138,9 @@ pub struct OverlayState {
     pub canvas: Option<Selection>,
     /// The name of the image being marked up, for the save dialog.
     pub source_name: Option<String>,
+    /// The check for secrets before a capture leaves, and its prompt (see
+    /// `overlay::hold`).
+    pub hold: crate::overlay::hold::Hold,
 }
 
 /// A covered window picked in window capture, waiting for its own picture.
@@ -257,6 +261,7 @@ impl OverlayState {
             shape_style: ShapeStyle::parse(&config.general.shape_style),
             canvas: None,
             source_name: None,
+            hold: crate::overlay::hold::Hold::new(config),
         }
     }
 

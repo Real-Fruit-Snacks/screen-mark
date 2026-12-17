@@ -36,6 +36,10 @@ pub enum Outcome {
     Redraw,
     /// Close the overlay without using the capture.
     Close,
+    /// "Copy as soon as a region is drawn": copy straight away, without
+    /// the check for secrets (see `hold`), as soon as a region is drawn or
+    /// a window picked.
+    CopyOnRelease,
     Copy,
     Save,
     Pin,
@@ -68,6 +72,11 @@ pub struct KeyInput {
     pub logical: Option<Named>,
     /// The text this press types, if it types any.
     pub text: Option<String>,
+    /// The key is held down and the system repeats it.
+    pub repeat: bool,
+    /// Not pressed now: the system reports a key that was already held
+    /// down when the overlay got the keyboard.
+    pub synthetic: bool,
 }
 
 impl KeyInput {
@@ -83,6 +92,7 @@ impl KeyInput {
             key: keys::key_from_winit(logical, physical),
             logical: named,
             text,
+            ..Self::default()
         }
     }
 
@@ -93,6 +103,7 @@ impl KeyInput {
             key: Some(Key::Named(n)),
             logical: Some(n),
             text: (n == Named::Space).then(|| " ".to_string()),
+            ..Self::default()
         }
     }
 
@@ -108,11 +119,25 @@ impl KeyInput {
             key,
             logical: None,
             text: Some(s.to_string()),
+            ..Self::default()
         }
     }
 
     pub fn with(mut self, mods: Mods) -> Self {
         self.mods = mods;
+        self
+    }
+
+    /// The same press, repeated by the system while the key is held.
+    pub fn repeated(mut self) -> Self {
+        self.repeat = true;
+        self
+    }
+
+    /// The same press, reported for a key that was held down when the
+    /// overlay got the keyboard.
+    pub fn synthesized(mut self) -> Self {
+        self.synthetic = true;
         self
     }
 
@@ -163,6 +188,23 @@ impl OverlayState {
         if self.text_input_active {
             return self.text_key(input);
         }
+        // A key held down, or one that was down when the overlay got the
+        // keyboard, never sends the capture anywhere (see `hold`).
+        let fresh = !input.repeat && !input.synthetic;
+        // The check before a capture leaves: Escape withdraws the waiting
+        // action, and while something found holds it, the Redact tool's
+        // key covers all of it.
+        if (self.hold.is_up() || self.upload_confirmed) && input.logical == Some(Named::Escape) {
+            self.withdraw();
+            return Outcome::Redraw;
+        }
+        if self.hold.flags().is_some() && self.redact_key(input, keymap) {
+            return if fresh {
+                self.redact_flagged()
+            } else {
+                Outcome::Nothing
+            };
+        }
         // A run of arrow-key nudges is one undo step; any other key ends it.
         let arrow = arrow_step(input);
         if arrow.is_none() {
@@ -174,6 +216,13 @@ impl OverlayState {
         // their fixed meaning below.
         let action = input.key.and_then(|k| keymap.editor_action(input.mods, k));
         if let Some(action) = action {
+            let output = matches!(
+                action,
+                KeyId::Copy | KeyId::Save | KeyId::Pin | KeyId::Upload | KeyId::Send
+            );
+            if output && !fresh {
+                return Outcome::Nothing;
+            }
             return match action {
                 KeyId::Copy => Outcome::Copy,
                 KeyId::Save => Outcome::Save,
@@ -258,7 +307,8 @@ impl OverlayState {
             }
             Some(Named::Delete | Named::Backspace) => self.delete_selected(),
             // Quick copy: the same path as the Copy key and button.
-            Some(Named::Enter) if self.selection.is_some() => Outcome::Copy,
+            Some(Named::Enter) if self.selection.is_some() && fresh => Outcome::Copy,
+            Some(Named::Enter) if self.selection.is_some() => Outcome::Nothing,
             // Marking up an image, Space held makes a drag move the image.
             // Ctrl+Space and the like are left to the key map.
             Some(Named::Space) if self.editing() && !input.mods.has_command() => {
@@ -274,6 +324,20 @@ impl OverlayState {
                 None => Outcome::Nothing,
             },
         }
+    }
+
+    /// Whether `input` is the key that picks the Redact tool.
+    fn redact_key(&self, input: &KeyInput, keymap: &KeyMap) -> bool {
+        input
+            .key
+            .and_then(|k| keymap.tool(input.mods, k))
+            .or_else(|| {
+                input
+                    .typed_char()
+                    .and_then(|c| keymap.tool(input.mods, Key::Typed(c)))
+            })
+            .and_then(|i| TOOL_ORDER.get(i))
+            == Some(&ToolKind::Redact)
     }
 
     /// A key came up. Only Space matters: letting go of it means the next
@@ -294,7 +358,10 @@ impl OverlayState {
         self.space_held = false;
         self.panning = None;
         self.zoom_wheel = 0.0;
-        if held {
+        // A waiting action, and its prompt, are withdrawn: the press that
+        // releases one has to be made with the prompt in front of the user.
+        let withdrawn = self.withdraw();
+        if held || withdrawn {
             Outcome::Redraw
         } else {
             Outcome::Nothing
@@ -745,7 +812,7 @@ impl OverlayState {
         if self.window_pick.is_some() {
             tracing::info!("Window captured");
             let then = if self.selection.is_some() && self.finish_on_release {
-                Outcome::Copy
+                Outcome::CopyOnRelease
             } else {
                 Outcome::Redraw
             };
@@ -766,7 +833,10 @@ impl OverlayState {
         // Typing: a click on the text moves the caret; a click anywhere
         // else finishes the text first, then does what it would have done.
         if self.text_input_active {
-            if self.toolbar_hit(on_window).is_none() && self.on_typed_text(pos) {
+            if self.toolbar_hit(on_window).is_none()
+                && self.prompt_hit(on_window).is_none()
+                && self.on_typed_text(pos)
+            {
                 let size = self.text_input_font_size;
                 self.text_preedit.clear();
                 self.text_caret = text_edit::offset_at_point(
@@ -779,6 +849,15 @@ impl OverlayState {
                 return Outcome::Redraw;
             }
             self.commit_text();
+        }
+
+        // The prompt of the check before a capture leaves sits over
+        // everything: its buttons work, and the rest of it takes the click.
+        if let Some(button) = self.prompt_hit(on_window) {
+            return match button {
+                Some(button) => self.press_prompt(button),
+                None => Outcome::Nothing,
+            };
         }
 
         // 1. The toolbar (only there once a selection exists).
@@ -961,8 +1040,9 @@ impl OverlayState {
             // A click, or a drag of a pixel or two, selects nothing.
             self.selection = drawn;
             return if drawn.is_some() && self.finish_on_release {
-                // "Copy as soon as a region is drawn": skip markup.
-                Outcome::Copy
+                // "Copy as soon as a region is drawn": skip markup, and
+                // the check for secrets (it would hold the overlay open).
+                Outcome::CopyOnRelease
             } else {
                 Outcome::Redraw
             };
@@ -1395,6 +1475,13 @@ impl OverlayState {
         }
         if self.toolbar_hit(self.last_mouse_pos).is_some() {
             return CursorIcon::Pointer;
+        }
+        // The prompt of the check before a capture leaves.
+        if let Some(button) = self.prompt_hit(self.last_mouse_pos) {
+            return match button {
+                Some(_) => CursorIcon::Pointer,
+                None => CursorIcon::Default,
+            };
         }
         // Dragging, or hovering over, a corner of the selected annotation.
         let handle = self.resize_handle.or_else(|| {
