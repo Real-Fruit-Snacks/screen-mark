@@ -296,6 +296,26 @@ impl Scroller {
         }
     }
 
+    /// How far each step goes.
+    pub fn step_size(&self) -> StepSize {
+        self.size
+    }
+
+    /// Change how far the next steps go: a session sizes them to the area
+    /// it grabs, and to what the first step moved.
+    pub fn set_step_size(&mut self, size: StepSize) {
+        self.size = size;
+    }
+
+    /// The scrolled element's height on screen in physical pixels, through
+    /// UI Automation. `None` with the wheel.
+    pub fn view_height(&self) -> Option<u32> {
+        match &self.how {
+            How::Pattern { target, .. } => u32::try_from(target.info().bounds.3).ok(),
+            How::Wheel(_) => None,
+        }
+    }
+
     /// Where the content is, through UI Automation: before the first step,
     /// whether there is anything to scroll at all.
     pub fn position(&self) -> Option<ScrollPosition> {

@@ -27,6 +27,7 @@ pub mod pin;
 pub mod renderer;
 pub mod scan;
 pub mod scroll_input;
+pub mod scroll_session;
 pub mod send;
 pub mod settings_ui;
 pub mod signing;
