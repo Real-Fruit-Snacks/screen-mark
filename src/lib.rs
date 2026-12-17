@@ -28,6 +28,7 @@ pub mod scroll_input;
 pub mod send;
 pub mod settings_ui;
 pub mod state;
+pub mod stitch;
 pub mod theme;
 pub mod toast;
 pub mod tools;
