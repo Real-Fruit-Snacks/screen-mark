@@ -674,3 +674,36 @@ fn zoom_to_fit_and_to_100_percent_have_rows_in_the_keys_tab() {
     }
     screen_mark::theme::set_mode(current);
 }
+
+#[test]
+fn the_check_for_secrets_is_on_until_switched_off_and_says_what_it_skips() {
+    use screen_mark::access::Request;
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    assert!(v.config.general.check_for_secrets);
+    click(&mut v, Action::SwitchTab(Tab::Capture));
+    v.render();
+    let index = v
+        .widgets()
+        .iter()
+        .position(|w| w.action == Action::ToggleSecretCheck)
+        .expect("the switch is on the Capture tab");
+    let switch = v.widgets()[index].clone();
+    assert_eq!(switch.checked, Some(true));
+    // What a screen reader hears: what is read, where, and what isn't
+    // checked.
+    for words in ["this computer", "card number", "Copy as soon as", "History"] {
+        assert!(switch.label.contains(words), "{words}: {}", switch.label);
+    }
+    // Below the fold; the wheel brings it up and a click turns it off.
+    assert!(v.hit_rect(Action::ToggleSecretCheck).is_none());
+    assert!(v.scroll_by(-100.0));
+    click(&mut v, Action::ToggleSecretCheck);
+    assert!(!v.config.general.check_for_secrets);
+    snapshot(&mut v, "capture-secrets");
+    // A screen reader turns it back on.
+    v.request(Request::Press(index));
+    v.render();
+    assert!(v.config.general.check_for_secrets);
+    assert_eq!(v.snapshot().controls[index].checked, Some(true));
+}
