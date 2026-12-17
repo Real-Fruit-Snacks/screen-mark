@@ -11,7 +11,8 @@
 //! somewhere, O shows it in its folder, Delete deletes it, Esc closes.
 
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 use tiny_skia::{Color as SkiaColor, Paint, Pixmap, Rect, Transform};
@@ -44,15 +45,32 @@ const BUTTON_GAP: f32 = 8.0;
 /// The "Clear All" button in the header: (x, y, w, h).
 const CLEAR_RECT: (f32, f32, f32, f32) = (WIN_W as f32 - PADDING - 80.0, 10.0, 80.0, 24.0);
 
-/// A loaded thumbnail: path, RGBA pixels, width, height.
+/// A capture in the window: its file, and its thumbnail once decoded.
 struct Thumbnail {
     path: PathBuf,
-    pixels: Vec<u8>,
-    width: u32,
-    height: u32,
+    picture: Picture,
     /// Its annotations were kept, so marking it up can change them.
     editable: bool,
 }
+
+/// A thumbnail's picture. Thumbnails are decoded on a worker thread
+/// (`HistoryView::new`), so the window opens at once.
+enum Picture {
+    /// Not decoded yet.
+    Loading,
+    /// RGBA8 pixels, `width` x `height`.
+    Ready {
+        pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
+    /// The file couldn't be decoded: a placeholder says so.
+    Broken,
+}
+
+/// A decoded thumbnail, sent from the worker: the file, and its pixels,
+/// width and height, or `None` when it couldn't be decoded.
+type Decoded = (PathBuf, Option<(Vec<u8>, u32, u32)>);
 
 /// The buttons along the bottom, which act on the current capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +149,8 @@ pub enum Outcome {
 /// All History state, no window.
 pub struct HistoryView {
     thumbnails: Vec<Thumbnail>,
+    /// Thumbnails the worker has decoded, waiting for `receive_thumbnails`.
+    decoded: Option<Receiver<Decoded>>,
     hovered: Option<usize>,
     hover_clear: bool,
     cursor: (f32, f32),
@@ -152,10 +172,43 @@ impl Default for HistoryView {
 }
 
 impl HistoryView {
-    /// The captures in the history folder, newest first.
+    /// The captures in the history folder, newest first. Their thumbnails
+    /// are decoded on a worker thread, and shown once `receive_thumbnails`
+    /// takes them in.
     pub fn new() -> Self {
+        Self::loading(|| {})
+    }
+
+    /// Like `new`, calling `wake` each time a thumbnail is decoded, so the
+    /// event loop can take it in (`receive_thumbnails`) and redraw.
+    pub fn loading(wake: impl Fn() + Send + 'static) -> Self {
+        let paths = crate::history::list_history();
+        let thumbnails = paths
+            .iter()
+            .map(|path| Thumbnail {
+                editable: crate::history::has_markup(path),
+                path: path.clone(),
+                picture: Picture::Loading,
+            })
+            .collect();
+        let (tx, rx) = channel();
+        let started = std::thread::Builder::new()
+            .name("history-thumbnails".into())
+            .spawn(move || {
+                for path in paths {
+                    let thumb = thumbnail_of(&path);
+                    if tx.send((path, thumb)).is_err() {
+                        return; // the window is closed
+                    }
+                    wake();
+                }
+            });
+        if let Err(e) = started {
+            tracing::error!("Couldn't start decoding History thumbnails: {e}");
+        }
         Self {
-            thumbnails: load_thumbnails(),
+            thumbnails,
+            decoded: Some(rx),
             hovered: None,
             hover_clear: false,
             cursor: (-1.0, -1.0),
@@ -181,6 +234,65 @@ impl HistoryView {
         self.thumbnails.is_empty()
     }
 
+    /// Take in the thumbnails decoded since the last call. True when one
+    /// arrived, so the window redraws.
+    pub fn receive_thumbnails(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.decoded else {
+            return false;
+        };
+        let mut arrived = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(decoded) => arrived.push(decoded),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.decoded = None;
+                    break;
+                }
+            }
+        }
+        let changed = !arrived.is_empty();
+        for decoded in arrived {
+            self.place(decoded);
+        }
+        changed
+    }
+
+    /// Wait until every thumbnail is decoded, and take them all in.
+    pub fn wait_for_thumbnails(&mut self) {
+        if let Some(rx) = self.decoded.take() {
+            for decoded in rx.iter() {
+                self.place(decoded);
+            }
+        }
+    }
+
+    fn place(&mut self, (path, thumb): Decoded) {
+        if let Some(t) = self.thumbnails.iter_mut().find(|t| t.path == path) {
+            t.picture = match thumb {
+                Some((pixels, width, height)) => Picture::Ready {
+                    pixels,
+                    width,
+                    height,
+                },
+                None => Picture::Broken,
+            };
+        }
+    }
+
+    /// Whether capture `i` (newest first) couldn't be decoded, and shows a
+    /// placeholder instead of its thumbnail.
+    pub fn is_broken(&self, i: usize) -> bool {
+        matches!(
+            self.thumbnails.get(i),
+            Some(Thumbnail {
+                picture: Picture::Broken,
+                ..
+            })
+        )
+    }
+
     pub fn focus(&self) -> Option<Focus> {
         self.focus
     }
@@ -199,8 +311,12 @@ impl HistoryView {
         let cell_h = THUMB_H as f32 + GAP;
         let x = PADDING + col as f32 * cell_w;
         let y = HEADER_H + PADDING + row as f32 * cell_h - self.scroll_offset;
-        if let Some(thumb) = self.thumbnails.get(idx) {
-            (x, y, thumb.width as f32, thumb.height as f32)
+        if let Some(Thumbnail {
+            picture: Picture::Ready { width, height, .. },
+            ..
+        }) = self.thumbnails.get(idx)
+        {
+            (x, y, *width as f32, *height as f32)
         } else {
             (x, y, THUMB_W as f32, THUMB_H as f32)
         }
@@ -497,13 +613,18 @@ impl HistoryView {
                     Control {
                         role: Role::Button,
                         label: format!(
-                            "Capture {} of {count}{}{}. Copy it again",
+                            "Capture {} of {count}{}{}{}. Copy it again",
                             i + 1,
                             capture_time(&self.thumbnails[i].path)
                                 .map(|t| format!(", taken {t}"))
                                 .unwrap_or_default(),
                             if self.thumbnails[i].editable {
                                 ", its annotations can be changed"
+                            } else {
+                                ""
+                            },
+                            if self.is_broken(i) {
+                                ", which can't be shown"
                             } else {
                                 ""
                             }
@@ -618,16 +739,38 @@ impl HistoryView {
                     border_color,
                 );
 
-                // Render thumbnail pixels, clipped against the header line
-                blit_rgba_clipped(
-                    &mut pixmap,
-                    x as i32,
-                    y as i32,
-                    &thumb.pixels,
-                    thumb.width,
-                    thumb.height,
-                    HEADER_H as i32,
-                );
+                match &thumb.picture {
+                    // The thumbnail's pixels, clipped against the header line.
+                    Picture::Ready {
+                        pixels,
+                        width,
+                        height,
+                    } => blit_rgba_clipped(
+                        &mut pixmap,
+                        x as i32,
+                        y as i32,
+                        pixels,
+                        *width,
+                        *height,
+                        HEADER_H as i32,
+                    ),
+                    // A blank cell until it is decoded; one that can't be
+                    // says so. The header and footer are drawn over both.
+                    picture => {
+                        fill_rect_rgb(&mut pixmap, x, y, tw, th, crate::theme::bg_2());
+                        if matches!(picture, Picture::Broken) {
+                            let label = "Can't show";
+                            draw_label(
+                                &mut pixmap,
+                                x + (tw - measure_text_width(label, 12.0)) / 2.0,
+                                y + (th - 14.0) / 2.0,
+                                label,
+                                12.0,
+                                crate::theme::text_muted(),
+                            );
+                        }
+                    }
+                }
             }
 
             // Scrollbar indicator when the content overflows
@@ -821,15 +964,18 @@ pub struct HistoryWindow {
 }
 
 impl HistoryWindow {
+    /// `wake` wakes the event loop when a thumbnail is decoded (see
+    /// `HistoryView::loading`).
     pub fn new(
         window: Arc<Window>,
         surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
+        wake: impl Fn() + Send + 'static,
     ) -> Self {
         crate::theme::apply_window_chrome(&window);
         Self {
             window,
             surface,
-            view: HistoryView::new(),
+            view: HistoryView::loading(wake),
             applied_theme: Some(crate::theme::mode()),
         }
     }
@@ -892,25 +1038,20 @@ impl HistoryWindow {
 /// show, like any other copy.
 pub fn copy_capture(path: &std::path::Path) -> crate::toast::Spec {
     use crate::toast::{Kind, Spec};
-    let image = match image::open(path) {
-        Ok(image) => image.to_rgba8(),
-        Err(e) => {
-            tracing::error!("Failed to open history image {}: {e}", path.display());
-            return Spec::new(
-                Kind::Error,
-                "Couldn't copy",
-                "That capture is gone from History",
-            );
-        }
+    let image = match open_capture(path) {
+        Ok(image) => image,
+        Err(why) => return Spec::new(Kind::Error, "Couldn't copy", why),
     };
     let (w, h) = image.dimensions();
-    let copied = crate::export::copy_to_clipboard(&image.into_raw(), w, h);
+    let copied = crate::export::copy_to_clipboard(image.as_raw(), w, h);
     crate::actions::describe(None, Some(copied), w, h)
 }
 
 /// Ask where to save a copy of a history capture, and save it there.
 /// Returns the popup to show; `None` if the dialog was cancelled. Runs on
-/// a worker thread (the dialog blocks it).
+/// a worker thread (the dialog blocks it). The dialog offers only the
+/// formats that can hold the capture; a failed write loses nothing, as
+/// the capture is still in History.
 ///
 /// With `sign`, the copy is signed with only its flattened pixels known:
 /// the manifest says the marks and the crop weren't recorded. The entry's
@@ -918,48 +1059,115 @@ pub fn copy_capture(path: &std::path::Path) -> crate::toast::Spec {
 /// Redact box hid.
 pub fn save_capture_as(path: &std::path::Path, sign: bool) -> Option<crate::toast::Spec> {
     use crate::toast::{Kind, Spec};
-    let image = match image::open(path) {
-        Ok(image) => image.to_rgba8(),
-        Err(e) => {
-            tracing::error!("Failed to open history image {}: {e}", path.display());
-            return Some(Spec::new(
-                Kind::Error,
-                "Couldn't save",
-                "That capture is gone from History",
-            ));
-        }
+    let image = match open_capture(path) {
+        Ok(image) => image,
+        Err(why) => return Some(Spec::new(Kind::Error, "Couldn't save", why)),
     };
     let (w, h) = image.dimensions();
     let thumb = crate::toast::make_thumb(image.as_raw(), w, h, 192, 120);
     let request = sign.then(crate::signing::Request::from_history);
-    match crate::export::save_to_file(image.into_raw(), w, h, None, None, request.as_ref()) {
+    match crate::export::save_to_file(image.as_raw(), w, h, None, None, request.as_ref()) {
         Ok(Some((saved, signed))) => {
             let spec =
                 crate::actions::describe(Some(Ok(PathBuf::from(saved))), None, w, h).thumb(thumb);
             Some(crate::actions::note_signature(spec, &signed))
         }
         Ok(None) => None,
-        Err(e) => Some(crate::actions::describe(Some(Err(e)), None, w, h)),
+        Err(e) => Some(Spec::new(Kind::Error, "Couldn't save", e)),
     }
 }
 
-fn load_thumbnails() -> Vec<Thumbnail> {
-    crate::history::list_history()
-        .into_iter()
-        .filter_map(|path| {
-            let img = image::open(&path).ok()?;
-            let thumb = img.thumbnail(THUMB_W, THUMB_H);
-            let rgba = thumb.to_rgba8();
-            let (w, h) = rgba.dimensions();
-            Some(Thumbnail {
-                editable: crate::history::has_markup(&path),
-                path,
-                pixels: rgba.into_raw(),
-                width: w,
-                height: h,
-            })
+/// Read a history capture within the size budget. The error is what the
+/// popup says.
+fn open_capture(path: &std::path::Path) -> Result<image::RgbaImage, String> {
+    use crate::budget::ReadError;
+    crate::budget::open(path).map_err(|e| {
+        tracing::error!("Failed to open history image {}: {e}", path.display());
+        match e {
+            ReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                "That capture is gone from History".to_string()
+            }
+            ReadError::Format | ReadError::Decode(_) => {
+                "That capture is damaged and can't be opened".to_string()
+            }
+            e => format!("Couldn't open it: {e}"),
+        }
+    })
+}
+
+/// A History thumbnail of the image at `path`: RGBA8 pixels, width and
+/// height, at most `THUMB_W` x `THUMB_H`, showing the top of a very tall
+/// capture (`toast::thumb_area`). `None` when it can't be decoded.
+///
+/// A PNG is read row by row and only the rows shown are decoded, so a
+/// capture tens of thousands of pixels tall takes the memory of one row.
+/// Anything else is read whole, within the size budget: 2.5.1 kept JPEG,
+/// WebP and BMP files from the save dialog under a .png name.
+pub fn thumbnail_of(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
+    png_thumbnail(path).or_else(|| {
+        let image = crate::budget::open(path).ok()?;
+        let (w, h) = image.dimensions();
+        crate::toast::make_thumb(image.as_raw(), w, h, THUMB_W, THUMB_H)
+            .map(|t| (t.pixels, t.w, t.h))
+    })
+}
+
+/// `thumbnail_of` for a PNG that isn't interlaced, averaging each block of
+/// the rows shown as they are decoded.
+fn png_thumbnail(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let (w, h, interlaced) = {
+        let info = reader.info();
+        (info.width, info.height, info.interlaced)
+    };
+    if interlaced || w == 0 || h == 0 {
+        return None;
+    }
+    let channels = match reader.output_color_type() {
+        (png::ColorType::Grayscale, png::BitDepth::Eight) => 1,
+        (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => 2,
+        (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
+        (png::ColorType::Rgba, png::BitDepth::Eight) => 4,
+        _ => return None,
+    };
+    let area = crate::toast::thumb_area(w, h, THUMB_W, THUMB_H);
+    let (tw, th, rows) = (area.w as usize, area.h as usize, area.rows as usize);
+    // Which thumbnail column each pixel of a row adds to.
+    let column: Vec<usize> = (0..w as usize).map(|x| x * tw / w as usize).collect();
+    let mut sum = vec![0u64; tw * th * 4];
+    let mut count = vec![0u64; tw * th];
+    for y in 0..rows {
+        let row = reader.next_row().ok()??;
+        let base = y * th / rows * tw;
+        for (px, &tx) in row.data().chunks_exact(channels).zip(&column) {
+            let rgba = match *px {
+                [l] => [l, l, l, 255],
+                [l, a] => [l, l, l, a],
+                [r, g, b] => [r, g, b, 255],
+                [r, g, b, a] => [r, g, b, a],
+                _ => return None,
+            };
+            let cell = base + tx;
+            for (s, v) in sum[cell * 4..cell * 4 + 4].iter_mut().zip(rgba) {
+                *s += v as u64;
+            }
+            count[cell] += 1;
+        }
+    }
+    let pixels = sum
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(&count)
+        .flat_map(|(s, &n)| {
+            let n = n.max(1);
+            [s[0] / n, s[1] / n, s[2] / n, s[3] / n].map(|v| v as u8)
         })
-        .collect()
+        .collect();
+    Some((pixels, area.w, area.h))
 }
 
 // ── Drawing helpers ──

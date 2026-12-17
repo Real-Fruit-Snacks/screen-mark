@@ -450,45 +450,88 @@ fn short_io_error(e: &std::io::Error) -> String {
     }
 }
 
-/// Save pixel data to an image file (accepts owned Vec to avoid redundant copy).
+/// The formats the save dialog offers for a `width` x `height` image, as
+/// (filter name, extensions): PNG always, JPEG and WebP only when they can
+/// hold it (`budget::format_holds`).
+pub fn dialog_formats(width: u32, height: u32) -> Vec<(&'static str, &'static [&'static str])> {
+    use image::ImageFormat;
+    let all: [(ImageFormat, &'static str, &'static [&'static str]); 3] = [
+        (ImageFormat::Png, "PNG Image", &["png"]),
+        (ImageFormat::Jpeg, "JPEG Image", &["jpg", "jpeg"]),
+        (ImageFormat::WebP, "WebP Image", &["webp"]),
+    ];
+    all.into_iter()
+        .filter(|(format, _, _)| crate::budget::format_holds(*format, width, height).is_ok())
+        .map(|(_, name, exts)| (name, exts))
+        .collect()
+}
+
+/// Ask where to save a `width` x `height` image, with the native save
+/// dialog. It offers the formats that can hold the image, with
+/// `suggested` (a name without its extension) filled in, or else the
+/// `file_name` pattern's. After a write to `failed` went wrong, it offers
+/// PNG only, in the same folder under the same name. `None` if the user
+/// cancelled.
+pub fn ask_where_to_save(
+    width: u32,
+    height: u32,
+    suggested: Option<&str>,
+    failed: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let mut dialog = rfd::FileDialog::new();
+    match failed {
+        Some(path) => {
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| {
+                    file_stem(&file_name_pattern(), chrono::Local::now(), width, height)
+                });
+            dialog = dialog
+                .set_title("Save as PNG instead")
+                .set_file_name(format!("{stem}.png"))
+                .add_filter("PNG Image", &["png"]);
+            if let Some(dir) = path.parent().filter(|d| d.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+        }
+        None => {
+            let stem = match suggested {
+                Some(name) => name.to_string(),
+                None => file_stem(&file_name_pattern(), chrono::Local::now(), width, height),
+            };
+            dialog = dialog.set_file_name(format!("{stem}.png"));
+            for (name, exts) in dialog_formats(width, height) {
+                dialog = dialog.add_filter(name, exts);
+            }
+        }
+    }
+    dialog.save_file()
+}
+
+/// Save pixel data to an image file.
 ///
 /// When `default_dir` is `Some`, auto-saves to that directory with a
-/// timestamped PNG filename (no dialog). When `None`, opens a native save
-/// dialog offering PNG, JPEG, and WebP formats, with `suggested` (a name
-/// without its extension) filled in, or else the `file_name` pattern's.
+/// timestamped PNG filename (no dialog). When `None`, asks where with
+/// `ask_where_to_save`.
 ///
 /// Returns `Ok(Some((path, signed)))` on success, `Ok(None)` if the user
 /// cancelled, or `Err` on failure. The file is signed when `sign` asks for
 /// it and the format can carry a signature (not JPEG).
 pub fn save_to_file(
-    pixels: Vec<u8>,
+    pixels: &[u8],
     width: u32,
     height: u32,
     default_dir: Option<&std::path::Path>,
     suggested: Option<&str>,
     sign: Option<&crate::signing::Request>,
 ) -> Result<Option<(String, crate::signing::Signed)>, String> {
-    let stem = match suggested {
-        Some(name) => name.to_string(),
-        None => file_stem(&file_name_pattern(), chrono::Local::now(), width, height),
-    };
-    let default_name = format!("{stem}.png");
-
     if let Some(dir) = default_dir {
         // Auto-save (no dialog), always PNG, never overwriting.
-        let (path, signed) = save_capture(&pixels, width, height, dir, sign)?;
+        let (path, signed) = save_capture(pixels, width, height, dir, sign)?;
         return Ok(Some((path.to_string_lossy().into_owned(), signed)));
     }
-
-    // Show dialog with format options
-    let path = rfd::FileDialog::new()
-        .set_file_name(&default_name)
-        .add_filter("PNG Image", &["png"])
-        .add_filter("JPEG Image", &["jpg", "jpeg"])
-        .add_filter("WebP Image", &["webp"])
-        .save_file();
-
-    match path {
+    match ask_where_to_save(width, height, suggested, None) {
         Some(p) => {
             let signed = write_image(&p, pixels, width, height, sign)?;
             Ok(Some((p.to_string_lossy().into_owned(), signed)))
@@ -504,17 +547,23 @@ pub const SAVE_FORMATS: &str = "PNG, JPEG, WebP or BMP";
 /// with no extension is written as PNG. Used by the save dialog and by
 /// `screen-mark capture --save`.
 ///
+/// Everything that can be checked is checked before the file is made: the
+/// format, the pixels, and whether the format can hold an image this size
+/// (`budget::format_holds`; the message offers PNG). A write that fails
+/// after that removes what it wrote, so no empty or broken file is left.
+///
 /// With `sign`, a PNG carries its signature in an `iTXt` chunk and a WebP
 /// or BMP in a file beside it (`signing::sidecar_path`); a JPEG is saved
 /// unsigned, and the result says so.
 pub fn write_image(
     path: &std::path::Path,
-    pixels: Vec<u8>,
+    pixels: &[u8],
     width: u32,
     height: u32,
     sign: Option<&crate::signing::Request>,
 ) -> Result<crate::signing::Signed, String> {
-    use image::ImageFormat;
+    use image::{ExtendedColorType, ImageFormat};
+    use std::io::Write;
 
     let ext = path
         .extension()
@@ -532,28 +581,56 @@ pub fn write_image(
             ))
         }
     };
-    let img = image::RgbaImage::from_raw(width, height, pixels)
-        .ok_or_else(|| "Failed to create image from pixel data".to_string())?;
+    let expected = width as usize * height as usize * 4;
+    if width == 0 || height == 0 || pixels.len() < expected {
+        return Err("Failed to create image from pixel data".to_string());
+    }
+    crate::budget::format_holds(format, width, height)?;
+    let pixels = &pixels[..expected];
+
     // JPEG decoders return slightly different pixels, so it is never signed.
     let signature = sign.map(|request| match format {
         ImageFormat::Jpeg => Err(crate::signing::JPEG_UNSIGNED.to_string()),
-        _ => crate::signing::sign(img.as_raw(), width, height, request),
+        _ => crate::signing::sign(pixels, width, height, request),
     });
-    let result = match (format, &signature) {
-        // JPEG has no alpha channel.
-        (ImageFormat::Jpeg, _) => image::DynamicImage::ImageRgba8(img)
-            .to_rgb8()
-            .save_with_format(path, format)
-            .map_err(|e| e.to_string()),
-        (ImageFormat::Png, Some(Ok(envelope))) => {
-            png_with_signature(img.as_raw(), width, height, envelope)
-                .and_then(|png| std::fs::write(path, png).map_err(|e| e.to_string()))
-        }
-        _ => img
-            .save_with_format(path, format)
-            .map_err(|e| e.to_string()),
+    // A signed PNG carries its signature in a chunk the image crate can't
+    // write, so it is encoded here and written as it is.
+    let signed_png = match (format, &signature) {
+        (ImageFormat::Png, Some(Ok(envelope))) => Some(
+            png_with_signature(pixels, width, height, envelope)
+                .map_err(|e| format!("Failed to save image: {e}"))?,
+        ),
+        _ => None,
     };
-    result.map_err(|e| format!("Failed to save image: {e}"))?;
+
+    // JPEG has no alpha channel.
+    let rgb;
+    let (data, color) = if format == ImageFormat::Jpeg {
+        rgb = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<u8>>();
+        (&rgb[..], ExtendedColorType::Rgb8)
+    } else {
+        (pixels, ExtendedColorType::Rgba8)
+    };
+
+    let file = std::fs::File::create(path)
+        .map_err(|e| format!("Failed to save image: {}", short_io_error(&e)))?;
+    let mut out = std::io::BufWriter::new(file);
+    let written = match &signed_png {
+        Some(png) => out.write_all(png).map_err(|e| short_io_error(&e)),
+        None => image::write_buffer_with_format(&mut out, data, width, height, color, format)
+            .map_err(|e| e.to_string()),
+    }
+    .and_then(|()| out.flush().map_err(|e| short_io_error(&e)));
+    drop(out);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(path);
+        return Err(format!("Failed to save image: {e}"));
+    }
     let beside = matches!(format, ImageFormat::WebP | ImageFormat::Bmp);
     Ok(crate::signing::finish(path, beside, signature))
 }

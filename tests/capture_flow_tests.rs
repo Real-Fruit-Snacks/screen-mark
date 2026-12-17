@@ -300,15 +300,53 @@ fn finish_capture_reports_an_unwritable_folder() {
 // ───────────── popup drawing ─────────────
 
 #[test]
-fn thumbnails_keep_aspect_and_never_upscale() {
+fn thumbnails_keep_aspect_and_never_upscale_unless_very_tall() {
     let wide = desktop(0, 0, 4000, 10);
     let t = toast::make_thumb(&wide.pixels, 4000, 10, 192, 120).unwrap();
     assert_eq!((t.w, t.h), (192, 1));
     let small = desktop(0, 0, 20, 10);
     let t = toast::make_thumb(&small.pixels, 20, 10, 192, 120).unwrap();
     assert_eq!((t.w, t.h), (20, 10));
+    // Up to two and a half times as tall as it is wide (a phone, a
+    // portrait monitor), the whole capture.
+    let portrait = desktop(0, 0, 100, 250);
+    let t = toast::make_thumb(&portrait.pixels, 100, 250, 192, 120).unwrap();
+    assert_eq!((t.w, t.h), (48, 120));
     assert!(toast::make_thumb(&[], 0, 0, 10, 10).is_none());
     assert!(toast::make_thumb(&[0; 3], 1, 1, 10, 10).is_none());
+}
+
+#[test]
+fn a_very_tall_capture_shows_its_top() {
+    // A page 1,920 wide and 20,000 tall: red for the first screen, blue
+    // below. Fitting it whole would leave a sliver 12 pixels wide.
+    let (w, h) = (1920u32, 20_000u32);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let red = (i as u32 / w) < 1200;
+        px.copy_from_slice(if red {
+            &[220, 30, 30, 255]
+        } else {
+            &[30, 30, 220, 255]
+        });
+    }
+    let t = toast::make_thumb(&pixels, w, h, 192, 120).unwrap();
+    assert_eq!((t.w, t.h), (192, 120), "as wide as the card allows");
+    assert!(
+        t.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[0] > 200 && p[2] < 50),
+        "only the top of the page"
+    );
+    // Narrower than the card: shown at full size, as much of the top as fits.
+    let narrow = desktop(0, 0, 50, 500);
+    let t = toast::make_thumb(&narrow.pixels, 50, 500, 192, 120).unwrap();
+    assert_eq!((t.w, t.h), (50, 120));
+    let area = toast::thumb_area(50, 500, 192, 120);
+    assert_eq!((area.rows, area.w, area.h), (120, 50, 120));
+    assert_eq!(toast::thumb_area(100, 250, 192, 120).rows, 250);
 }
 
 #[test]

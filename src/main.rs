@@ -1274,7 +1274,7 @@ impl App {
         };
         self.history_access = Some(Bridge::new(event_loop, &window, self.waker()));
 
-        self.history_window = Some(HistoryWindow::new(window, surface));
+        self.history_window = Some(HistoryWindow::new(window, surface, self.waker()));
         self.render_history();
         if let Some(hw) = &self.history_window {
             hw.window.set_visible(true);
@@ -1401,24 +1401,18 @@ impl App {
             });
             return;
         }
+        // The dialog waits on the worker thread. A write that fails keeps
+        // the capture in History, or offers PNG again (`actions::save_as`).
         self.spawn_job(None, move || {
-            let thumb = toast::make_thumb(&pixels, w, h, 192, 120);
-            match export::save_to_file(pixels, w, h, None, suggested.as_deref(), sign.as_ref()) {
-                Ok(Some((path, signed))) => {
-                    let path = std::path::PathBuf::from(path);
-                    if history {
-                        screen_mark::actions::keep_markup(
-                            screen_mark::history::save_to_history_from_file(&path),
-                            markup.as_ref(),
-                        );
-                    }
-                    let spec =
-                        screen_mark::actions::describe(Some(Ok(path)), None, w, h).thumb(thumb);
-                    Some(screen_mark::actions::note_signature(spec, &signed))
-                }
-                Ok(None) => None, // dialog cancelled
-                Err(e) => Some(screen_mark::actions::describe(Some(Err(e)), None, w, h)),
-            }
+            screen_mark::actions::save_as(
+                &pixels,
+                w,
+                h,
+                history,
+                markup.as_ref(),
+                sign.as_ref(),
+                |failed| export::ask_where_to_save(w, h, suggested.as_deref(), failed),
+            )
         });
     }
 
@@ -1532,6 +1526,7 @@ impl App {
             // Close overlay immediately; PNG encoding and the upload both run
             // on a background thread so the UI never stalls on large captures.
             let imgur_id = self.config.general.imgur_client_id.clone();
+            let kept = self.config.general.history_enabled;
             self.close_overlay();
 
             self.spawn_job(None, move || {
@@ -1542,6 +1537,16 @@ impl App {
                         return Some(Spec::new(Kind::Error, "Upload failed", e));
                     }
                 };
+                // Nothing is sent that Imgur would refuse.
+                if let Err(why) = screen_mark::upload::check_size(png_bytes.len()) {
+                    tracing::info!("Not uploading: {why}");
+                    let spec = Spec::new(Kind::Error, "Too big for Imgur", why);
+                    return Some(if kept {
+                        spec.hint("It is in History")
+                    } else {
+                        spec
+                    });
+                }
                 Some(
                     match screen_mark::upload::upload_to_imgur(&png_bytes, &imgur_id) {
                         Ok(url) => {
@@ -2460,6 +2465,13 @@ impl ApplicationHandler for App {
             }
         }
 
+        // History thumbnails decoded on a worker thread.
+        if let Some(hw) = self.history_window.as_mut() {
+            if hw.view.receive_thumbnails() {
+                hw.window.request_redraw();
+            }
+        }
+
         // What a screen reader asked Settings or History to do.
         let asked = self
             .settings_access
@@ -2852,7 +2864,7 @@ fn cli_output(
         let request = sign.then(|| signing::Request::whole(source, screen.width, screen.height));
         let written = export::write_image(
             std::path::Path::new(path),
-            screen.pixels.clone(),
+            &screen.pixels,
             screen.width,
             screen.height,
             request.as_ref(),
