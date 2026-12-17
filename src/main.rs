@@ -1581,6 +1581,7 @@ impl App {
             return;
         };
 
+        overlay.clear_expired_toast();
         let mut changed = render_frame(overlay, pixmap, &mut self.frame);
         // The frame is ahead of the window from here on. If it can't be
         // shown now, the next one that can is shown whole.
