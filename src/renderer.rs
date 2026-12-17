@@ -621,8 +621,9 @@ fn draw_elements(
         }
     }
 
-    // 10. In-overlay toast notification
-    state.clear_expired_toast();
+    // 10. In-overlay toast notification. Drawing never reads the clock:
+    // the caller lets the toast run out before a frame, so two pictures of
+    // one state always agree.
     if let Some(ref msg) = state.toast_message {
         let font_size = 14.0_f32;
         let text_width = measure_text_width(msg, font_size);

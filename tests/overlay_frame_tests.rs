@@ -229,6 +229,8 @@ fn session(seed: u64, steps: usize, config: &Config, setup: impl Fn(&mut Overlay
         if step > 0 {
             log.push(act(&mut o, &mut rng, &keymap));
         }
+        // As the app does before each frame.
+        o.clear_expired_toast();
         let changed = render_frame(&mut o, &mut patched, &mut frame);
         to_window_pixels(&patched, &mut window, W as usize, &changed);
         patched_pixels += changed.iter().map(|a| a.pixels()).sum::<i64>();
@@ -274,6 +276,27 @@ fn a_patched_frame_always_equals_a_fresh_one() {
     for seed in [1, 2, 3, 4] {
         session(seed, 700, &Config::default(), |_| {});
     }
+}
+
+#[test]
+fn a_toast_that_runs_out_between_two_renders_is_drawn_by_both() {
+    // Drawing never reads the clock: the app lets the toast run out once,
+    // before a frame, so two pictures of one state always agree.
+    let _turn = my_turn();
+    let mut o = OverlayState::new(capture(W, H), &Config::default());
+    o.show_toast("Style: dashed".into(), 40);
+    let mut patched = Pixmap::new(W, H).unwrap();
+    render_frame(&mut o, &mut patched, &mut Frame::default());
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    let mut fresh = Pixmap::new(W, H).unwrap();
+    render_overlay(&mut o, &mut fresh);
+    assert_eq!(first_difference(patched.data(), fresh.data(), W), None);
+    // Without the toast the picture differs, so the toast was drawn.
+    o.clear_expired_toast();
+    assert_eq!(o.toast_message, None);
+    let mut without = Pixmap::new(W, H).unwrap();
+    render_overlay(&mut o, &mut without);
+    assert_ne!(first_difference(fresh.data(), without.data(), W), None);
 }
 
 #[test]
