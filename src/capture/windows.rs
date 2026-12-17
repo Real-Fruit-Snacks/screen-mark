@@ -1,10 +1,16 @@
-use super::{CaptureError, CapturedScreen, ScreenCapture};
+use std::ffi::c_void;
+
+use super::{CaptureError, CapturedScreen, RegionGrabber, ScreenCapture};
+use crate::display::Rect;
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits,
-    GetDeviceCaps, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, LOGPIXELSX,
-    SRCCOPY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    GdiFlush, GetDIBits, GetDeviceCaps, MonitorFromRect, SelectObject, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, LOGPIXELSX,
+    MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
@@ -20,6 +26,12 @@ impl WindowsCapturer {
 impl ScreenCapture for WindowsCapturer {
     fn capture_all_screens(&self) -> Result<Vec<CapturedScreen>, CaptureError> {
         unsafe { capture_virtual_desktop() }.map(|screen| vec![screen])
+    }
+
+    fn region(&self, rect: Rect) -> Result<Box<dyn RegionGrabber>, CaptureError> {
+        let desktop = virtual_desktop().ok_or(CaptureError::NoDisplay)?;
+        let rect = desktop.intersect(&rect).ok_or(CaptureError::OffDesktop)?;
+        Ok(Box::new(WindowsRegion::new(rect)?))
     }
 }
 
@@ -139,4 +151,161 @@ unsafe fn capture_virtual_desktop() -> Result<CapturedScreen, CaptureError> {
         y_offset: y,
         scale_factor,
     })
+}
+
+/// The virtual desktop, every monitor included.
+fn virtual_desktop() -> Option<Rect> {
+    let x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let w = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    let h = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+    (w > 0 && h > 0).then(|| Rect::new(x, y, w as u32, h as u32))
+}
+
+/// One rectangle of the screen, grabbed again and again into a DIB section
+/// made once, so a grab is one `BitBlt` and a copy.
+struct WindowsRegion {
+    rect: Rect,
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+    /// The DIB section's pixels: top-down BGRX, `rect.w * rect.h * 4` bytes,
+    /// alive as long as `bitmap`.
+    bits: *const u8,
+    shot: CapturedScreen,
+}
+
+impl WindowsRegion {
+    fn new(rect: Rect) -> Result<Self, CaptureError> {
+        let (w, h) = (rect.w as i32, rect.h as i32);
+        let screen = unsafe { GetDC(None) };
+        if screen.is_invalid() {
+            return Err(CaptureError::PlatformError(
+                "Failed to get screen DC".to_string(),
+            ));
+        }
+        let dc = unsafe { CreateCompatibleDC(screen) };
+        if dc.is_invalid() {
+            unsafe { ReleaseDC(None, screen) };
+            return Err(CaptureError::PlatformError(
+                "Failed to create compatible DC".to_string(),
+            ));
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            bmiColors: [Default::default()],
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bitmap = unsafe { CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
+        unsafe { ReleaseDC(None, screen) };
+        let bitmap = match bitmap {
+            Ok(b) if !bits.is_null() => b,
+            other => {
+                unsafe {
+                    if let Ok(b) = other {
+                        let _ = DeleteObject(b);
+                    }
+                    let _ = DeleteDC(dc);
+                }
+                return Err(CaptureError::PlatformError(format!(
+                    "Failed to create a {w}x{h} bitmap"
+                )));
+            }
+        };
+        let old = unsafe { SelectObject(dc, bitmap) };
+        Ok(Self {
+            rect,
+            dc,
+            bitmap,
+            old,
+            bits: bits as *const u8,
+            shot: CapturedScreen {
+                pixels: vec![0; rect.w as usize * rect.h as usize * 4],
+                width: rect.w,
+                height: rect.h,
+                x_offset: rect.x,
+                y_offset: rect.y,
+                scale_factor: monitor_scale(rect),
+            },
+        })
+    }
+}
+
+impl RegionGrabber for WindowsRegion {
+    fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    fn grab(&mut self) -> Result<&CapturedScreen, CaptureError> {
+        let r = self.rect;
+        let screen = unsafe { GetDC(None) };
+        if screen.is_invalid() {
+            return Err(CaptureError::PlatformError(
+                "Failed to get screen DC".to_string(),
+            ));
+        }
+        let blt = unsafe {
+            BitBlt(
+                self.dc, 0, 0, r.w as i32, r.h as i32, screen, r.x, r.y, SRCCOPY,
+            )
+        };
+        unsafe {
+            ReleaseDC(None, screen);
+            // Finish GDI's batched drawing before reading the bits.
+            let _ = GdiFlush();
+        }
+        blt.map_err(|e| CaptureError::PlatformError(format!("BitBlt failed: {e}")))?;
+
+        // SAFETY: `bits` points at the DIB section's `w * h * 4` bytes, which
+        // live until `drop` deletes the bitmap, and nothing else writes them
+        // now that GDI is flushed.
+        let src = unsafe { std::slice::from_raw_parts(self.bits, self.shot.pixels.len()) };
+        // BGRX -> RGBA. The fourth byte is undefined for a BI_RGB bitmap:
+        // force it opaque, as capture_virtual_desktop does.
+        for (d, s) in self
+            .shot
+            .pixels
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(src.as_chunks::<4>().0)
+        {
+            *d = [s[2], s[1], s[0], 255];
+        }
+        Ok(&self.shot)
+    }
+}
+
+impl Drop for WindowsRegion {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bitmap);
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+/// The scale of the monitor showing most of `r` (1.0 at 96 dpi).
+fn monitor_scale(r: Rect) -> f64 {
+    let rc = RECT {
+        left: r.x,
+        top: r.y,
+        right: r.x.saturating_add(r.w as i32),
+        bottom: r.y.saturating_add(r.h as i32),
+    };
+    let monitor = unsafe { MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST) };
+    let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+    match unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } {
+        Ok(()) if dpi_x > 0 => dpi_x as f64 / 96.0,
+        _ => 1.0,
+    }
 }

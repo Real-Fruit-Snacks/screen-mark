@@ -7,6 +7,8 @@ mod x11;
 #[cfg(target_os = "linux")]
 mod wayland;
 
+use crate::display::Rect;
+
 /// A captured screen's pixel data and metadata.
 #[derive(Debug, Clone)]
 pub struct CapturedScreen {
@@ -31,6 +33,10 @@ pub enum CaptureError {
     PermissionDenied,
     #[error("No display available")]
     NoDisplay,
+    #[error("The area is not on the desktop")]
+    OffDesktop,
+    #[error("{0}")]
+    Unsupported(String),
     #[error("Platform error: {0}")]
     PlatformError(String),
 }
@@ -39,6 +45,26 @@ pub enum CaptureError {
 pub trait ScreenCapture {
     /// Capture all connected screens and return their pixel data.
     fn capture_all_screens(&self) -> Result<Vec<CapturedScreen>, CaptureError>;
+
+    /// Start grabbing `rect` (virtual-desktop pixels) over and over, for
+    /// scrolling capture. The part of it off the desktop is left out;
+    /// `OffDesktop` when none of it is on. On Wayland, `Unsupported`: no
+    /// program may read the screen itself there.
+    fn region(&self, rect: Rect) -> Result<Box<dyn RegionGrabber>, CaptureError>;
+}
+
+/// Grabs one rectangle of the desktop again and again, 10 to 20 times a
+/// second while a scrolling capture runs. It keeps what a grab needs (a
+/// bitmap, a connection) and one pixel buffer, so a grab costs only the
+/// copy. Not `Send`: grab on the thread that made it.
+pub trait RegionGrabber {
+    /// The rectangle grabbed, in virtual-desktop pixels: the one asked for,
+    /// clamped to the desktop.
+    fn rect(&self) -> Rect;
+
+    /// Grab the rectangle now: opaque RGBA8, `rect()`'s size, at its
+    /// position. The buffer is overwritten by the next grab.
+    fn grab(&mut self) -> Result<&CapturedScreen, CaptureError>;
 }
 
 /// Create a platform-appropriate screen capturer.
