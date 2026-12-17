@@ -1412,9 +1412,10 @@ impl App {
     }
 
     fn do_ocr(&mut self) {
-        // OCR reads the raw screenshot pixels (annotations would confuse it)
+        // OCR reads the capture without annotations (they would confuse
+        // it), but with Redact boxes drawn, so it never copies hidden text.
         let ocr_data = if let AppState::Capturing(ref overlay) = self.state {
-            overlay.raw_selection()
+            overlay.redacted_selection()
         } else {
             None
         };

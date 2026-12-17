@@ -360,6 +360,32 @@ impl OverlayState {
         Some((cropped, r.w, r.h))
     }
 
+    /// Crop the current selection with only its Redact boxes drawn in:
+    /// what OCR reads, so it never copies text a box covers.
+    pub fn redacted_selection(&self) -> Option<(Vec<u8>, u32, u32)> {
+        let sel = self.selection.as_ref()?;
+        let r = sel.clamped(self.screenshot.width, self.screenshot.height);
+        if r.w == 0 || r.h == 0 {
+            return None;
+        }
+        let boxes: Vec<Annotation> = self
+            .annotations
+            .iter()
+            .filter(|a| matches!(a, Annotation::Redact { .. }))
+            .cloned()
+            .collect();
+        let pixels = crate::export::crop_and_flatten(
+            &self.screenshot.pixels,
+            self.screenshot.width,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            &boxes,
+        );
+        Some((pixels, r.w, r.h))
+    }
+
     /// The selection as History keeps it editable: the clean pixels, and
     /// the annotations moved to be relative to its corner. `None` when
     /// there are no annotations; the saved picture is all there is then.
