@@ -1,6 +1,10 @@
 #[cfg(target_os = "windows")]
 mod windows;
 
+/// A covered window's own picture (see `covered_window`).
+#[cfg(target_os = "windows")]
+pub(crate) mod window_frame;
+
 #[cfg(target_os = "linux")]
 mod x11;
 
