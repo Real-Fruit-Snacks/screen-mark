@@ -171,3 +171,72 @@ fn a_scan_with_windows_ocr_finds_planted_secrets_and_logs_none() {
     let text = check_log();
     assert!(text.contains("Scanned 900 x 260 for secrets"), "{text}");
 }
+
+#[test]
+fn holding_a_capture_for_what_a_scan_found_logs_none_of_it() {
+    use screen_mark::config::Config;
+    use screen_mark::overlay::hold::{Output, PromptButton, Step, SETTLE};
+    use screen_mark::overlay::selection::Selection;
+    use screen_mark::state::OverlayState;
+    use std::time::Instant;
+    log();
+    let shot = screen_mark::capture::CapturedScreen {
+        pixels: vec![255u8; 640 * 480 * 4],
+        width: 640,
+        height: 480,
+        x_offset: 0,
+        y_offset: 0,
+        scale_factor: 1.0,
+    };
+    let mut o = OverlayState::new(shot, &Config::default());
+    o.selection = Some(Selection {
+        x: 20.0,
+        y: 20.0,
+        width: 600.0,
+        height: 400.0,
+    });
+    let page = Page {
+        lines: vec![
+            line(0, "Card 4012 8888 8888 1881 exp 12/29"),
+            line(1, "AWS_KEY=AKIAIOSFODNN7EXAMPLE"),
+            line(2, &format!("token {TOKEN}")),
+            line(3, "DB_PASSWORD=hunter2hunter2"),
+            line(4, "Mail jane.doe@example.com"),
+        ],
+    };
+    let t = Instant::now();
+    let Step::Scan(job) = o.ask(Output::Upload, t) else {
+        panic!("a scan starts")
+    };
+    let found = scan_with(
+        |_, _, _| Ok(page.clone()),
+        &job.pixels,
+        job.width,
+        job.height,
+    );
+    assert_eq!(o.scanned(job.id, found, t), Step::Wait);
+    // Everything the overlay holds about it, formatted as a log line would.
+    let status = o.prompt_status().unwrap();
+    assert!(status.contains("Found 1 card number"), "{status}");
+    tracing::error!("{:?} {:?} {status}", o.hold, o.prompt_layout());
+    // Redact all, the check again, then the go-ahead and Upload's own press.
+    assert_eq!(
+        o.press_prompt(PromptButton::RedactAll),
+        screen_mark::overlay::input::Outcome::Redraw
+    );
+    let job = o.follow_edits().expect("read again");
+    let found = scan_with(
+        |_, _, _| Ok(page.clone()),
+        &job.pixels,
+        job.width,
+        job.height,
+    );
+    o.scanned(job.id, found, t);
+    let later = t + SETTLE * 2;
+    o.ask(Output::Upload, later);
+    o.ask(Output::Upload, later + SETTLE * 2);
+    tracing::error!("{:?}", o.hold);
+    let text = check_log();
+    assert!(text.contains("Holding Upload for the check"), "{text}");
+    assert!(text.contains("Redacted 5 flagged areas"), "{text}");
+}

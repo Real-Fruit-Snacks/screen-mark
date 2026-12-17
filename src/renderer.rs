@@ -654,6 +654,9 @@ fn draw_elements(
         }
     }
 
+    // 6c. What the check before a capture leaves found, outlined.
+    render_flags(state, pixmap, drawn);
+
     // 7. The caret, in the text's own colour so it shows on any background,
     //    and a line under text an input method is still composing.
     if let Some((cx, cy, ch)) = state.text_caret_on_window() {
@@ -779,6 +782,9 @@ fn draw_elements(
         }
     }
 
+    // 9b. The check's prompt, beside the toolbar.
+    render_prompt(state, pixmap, drawn);
+
     // 10. In-overlay toast notification. Drawing never reads the clock:
     // the caller lets the toast run out before a frame, so two pictures of
     // one state always agree.
@@ -823,6 +829,124 @@ fn draw_elements(
         render_text_annotation(pixmap, &text_pos, msg, &text_color, font_size);
         drawn.add(Area::around(toast_x, toast_y, toast_w, toast_h, 4.0));
     }
+}
+
+/// What the check before a capture leaves found: a crimson box around each,
+/// a few window pixels outside the area a Redact box would cover, at any
+/// zoom. Part of the overlay only, never of what is copied or saved.
+fn render_flags(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap, drawn: &mut Drawn) {
+    if state.hold.outlines.is_empty() {
+        return;
+    }
+    let view = state.view;
+    let mut fill = Paint::default();
+    fill.set_color(crate::theme::skia(crate::theme::red(), 0.14));
+    fill.anti_alias = true;
+    let mut line = Paint::default();
+    line.set_color(crate::theme::skia(crate::theme::red(), 0.95));
+    line.anti_alias = true;
+    let stroke = Stroke {
+        width: 2.0,
+        ..Stroke::default()
+    };
+    for flag in &state.hold.outlines {
+        let a = flag.area;
+        let (x, y, w, h) = view.rect_to_window((a.x, a.y, a.width, a.height));
+        let (x, y, w, h) = (x - 2.0, y - 2.0, w + 4.0, h + 4.0);
+        let Some(rect) = tiny_skia::Rect::from_xywh(x, y, w.max(1.0), h.max(1.0)) else {
+            continue;
+        };
+        pixmap.fill_rect(rect, &fill, Transform::identity(), None);
+        pixmap.stroke_path(
+            &PathBuilder::from_rect(rect),
+            &line,
+            &stroke,
+            Transform::identity(),
+            None,
+        );
+        drawn.add(Area::around(x, y, w, h, 3.0));
+    }
+}
+
+/// The prompt of the check before a capture leaves (see `overlay::hold`):
+/// a card beside the toolbar that says what is waiting and why, the keys,
+/// and its buttons.
+fn render_prompt(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap, drawn: &mut Drawn) {
+    use crate::tools::render_text_annotation;
+    let Some(layout) = state.prompt_layout() else {
+        return;
+    };
+    let (x, y, w, h) = layout.rect;
+    let held = matches!(state.hold.stage, crate::overlay::hold::Stage::Held { .. });
+    if let Some(card) = rounded_rect_path(x, y, w, h, 8.0) {
+        let mut bg = Paint::default();
+        bg.set_color(crate::theme::skia(crate::theme::bg_1(), 0.96));
+        bg.anti_alias = true;
+        pixmap.fill_path(
+            &card,
+            &bg,
+            tiny_skia::FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+        let mut border = Paint::default();
+        let edge = if held {
+            crate::theme::red()
+        } else {
+            crate::theme::accent()
+        };
+        border.set_color(crate::theme::skia(edge, 0.9));
+        border.anti_alias = true;
+        let stroke = Stroke {
+            width: 1.5,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&card, &border, &stroke, Transform::identity(), None);
+    }
+    for text in &layout.texts {
+        let color = if text.title {
+            crate::theme::text_normal()
+        } else {
+            crate::theme::text_soft()
+        };
+        render_text_annotation(
+            pixmap,
+            &crate::geometry::Point::new(text.x, text.y),
+            &text.text,
+            &crate::theme::gcolor(color, 1.0),
+            text.size,
+        );
+    }
+    let size = crate::overlay::hold::BUTTON_TEXT;
+    for (i, (_, label, (bx, by, bw, bh))) in layout.buttons.iter().enumerate() {
+        // The first button is the one the prompt suggests.
+        let (fill, ink) = if i == 0 && layout.buttons.len() > 1 {
+            (crate::theme::steel(), crate::theme::CTA_INK)
+        } else {
+            (crate::theme::bg_3(), crate::theme::text_normal())
+        };
+        if let Some(path) = rounded_rect_path(*bx, *by, *bw, *bh, 6.0) {
+            let mut paint = Paint::default();
+            paint.set_color(crate::theme::skia(fill, 1.0));
+            paint.anti_alias = true;
+            pixmap.fill_path(
+                &path,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+        }
+        let tw = measure_text_width(label, size);
+        render_text_annotation(
+            pixmap,
+            &crate::geometry::Point::new(bx + (bw - tw) / 2.0, by + (bh - size) / 2.0 - 1.0),
+            label,
+            &crate::theme::gcolor(ink, 1.0),
+            size,
+        );
+    }
+    drawn.add(Area::around(x, y, w, h, 3.0));
 }
 
 /// Capture pixels shown along each side of the magnifier (odd, so one is
