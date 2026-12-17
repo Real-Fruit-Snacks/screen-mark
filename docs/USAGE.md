@@ -18,6 +18,7 @@ Complete CLI commands, annotation tools, workflow details, updater verification,
 | `screen-mark edit photo.png` | Opens an image file to mark up; with no file, the image on the clipboard |
 | `screen-mark install` / `uninstall` | Copies the exe to AppData with a Start Menu entry and PATH; the portable exe asks before doing this |
 | `screen-mark update` | Looks for a newer release and installs it; `--check` only looks. See [Updating](#updating) |
+| `screen-mark verify shot.png` | Checks a saved capture's signature: unsigned, signature invalid, or valid from an unknown key or a key you marked as known. `--trust <fingerprint>` marks a key as known. See [Signed Captures](#signed-captures) |
 
 The one-press screenshot saves to `Pictures\screen-mark` (or the folder you pick in Settings › Capture) under a timestamped name that never overwrites, then puts the same image on the clipboard. `Shift+PrintScreen` does the same for the area of the last region you captured, so a window or a chart you capture every day is one key; screen-mark remembers that area across restarts. A small popup in the corner says what happened; click it to open the folder with the file selected. Settings › Capture can switch the popup to system notifications or turn it off; errors always show.
 
@@ -71,6 +72,12 @@ The last 20 captures are kept in the History window (tray menu). Click one to co
 ## File Names
 
 Captures are saved as `screen-mark_2026-11-11_143012.png` unless `file_name` in the config says otherwise, and never overwrite: a second capture in the same second gets `_2`. The placeholders are `{date}` (2026-11-11), `{time}` (143012), `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}`, `{width}` and `{height}`; `file_name = "{date} bug report {width}x{height}"` gives `2026-11-11 bug report 1280x720.png`. Characters a file name can't hold become `-`. Settings › Capture shows what the next name will be.
+
+## Signed Captures
+
+With *Sign the files I save* on in Settings › Capture, every PNG, WebP or BMP you save carries a signature: the SHA-256 of its pixels and a record of the marks as drawn, the crop, the time and the version, signed with a key made on your computer. `screen-mark verify shot.png` then says whether the file has changed since, and prints the key's fingerprint. A PNG holds the signature itself; a WebP or BMP has it in `shot.webp.screen-mark-signature.json` beside it. JPEG files and anything copied to the clipboard are never signed.
+
+It's off by default because every signed file carries the same public key, so the signed files you share can be linked to each other. The record leaves out what Redact boxes cover, just as History does. [SIGNING.md](SIGNING.md) covers what a signature proves, the key, and the format, with a script that checks a file without screen-mark.
 
 ## Send
 
@@ -169,3 +176,4 @@ cargo test --offline
 - CLI `--save` writes PNG, JPEG, WebP or BMP, picked by the file extension; anything else is refused.
 - `Ctrl+PrintScreen` and `Shift+PrintScreen` are already taken on some machines (Greenshot, ShareX, and some keyboard utilities register them; Greenshot uses `Shift+PrintScreen` for its own last region). screen-mark shows a popup when a hotkey can't be registered; click it to pick another in Settings › Keys.
 - Linux: `screen-mark capture --clipboard` loses the image when the command exits, because X11 clipboards live in the owning process. The tray app's clipboard is fine.
+- Signed captures are new in 3.0. A signature survives only a byte-for-byte copy: an image editor, a chat app or a website that re-saves the picture, even losslessly, usually drops it, and a renamed WebP or BMP needs its `.screen-mark-signature.json` renamed with it.

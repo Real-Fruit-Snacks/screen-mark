@@ -27,6 +27,7 @@ pub mod renderer;
 pub mod scroll_input;
 pub mod send;
 pub mod settings_ui;
+pub mod signing;
 pub mod state;
 pub mod stitch;
 pub mod theme;

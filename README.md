@@ -28,6 +28,7 @@ On Wayland, bind a desktop shortcut to `screen-mark capture`.
 - **Shift+PrintScreen** captures the last region again.
 - **History** keeps up to 20 captures with editable markup. Turn it off in Settings.
 - **`screen-mark edit image.png`** opens a file. Omit the path to annotate a clipboard image.
+- **`screen-mark verify shot.png`** checks a [signed capture](docs/SIGNING.md). Signing is off until you turn it on in Settings.
 
 Captures stay local unless you share them. No account or telemetry.
 

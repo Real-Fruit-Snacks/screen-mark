@@ -212,6 +212,60 @@ pub fn encode_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
+/// Encode RGBA8 pixels as PNG bytes signed as `sign` describes them, in an
+/// `iTXt` chunk (see `signing`). The image crate writes no custom chunks,
+/// so this goes to the png crate with the settings the image crate uses.
+/// When the signature can't be made the PNG is still encoded, unsigned,
+/// and the reason comes back.
+pub fn encode_signed_png(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    sign: &crate::signing::Request,
+) -> Result<(Vec<u8>, crate::signing::Signed), String> {
+    use crate::signing::Signed;
+    match crate::signing::sign(pixels, width, height, sign) {
+        Ok(envelope) => Ok((
+            png_with_signature(pixels, width, height, &envelope)?,
+            Signed::Signed,
+        )),
+        Err(why) => {
+            tracing::warn!("Saving without a signature: {why}");
+            Ok((encode_png(pixels, width, height)?, Signed::Unsigned(why)))
+        }
+    }
+}
+
+fn png_with_signature(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    envelope: &str,
+) -> Result<Vec<u8>, String> {
+    let expected = width as usize * height as usize * 4;
+    if pixels.len() < expected {
+        return Err("invalid image data".into());
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Balanced);
+    encoder.set_filter(png::Filter::Adaptive);
+    encoder
+        .add_itxt_chunk(
+            crate::signing::PNG_KEYWORD.to_string(),
+            envelope.to_string(),
+        )
+        .map_err(|e| e.to_string())?;
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer
+        .write_image_data(&pixels[..expected])
+        .map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 /// The name captures are saved under unless `file_name` in config.toml
 /// says otherwise.
 pub const DEFAULT_FILE_NAME: &str = "screen-mark_{date}_{time}";
@@ -356,16 +410,25 @@ pub fn write_unique(
     ))
 }
 
-/// Encode and save a capture into `dir` with a timestamped, unique name.
+/// Encode and save a capture into `dir` with a timestamped, unique name,
+/// signed when `sign` asks for it (the save folder on finish; never Send's
+/// temporary file).
 pub fn save_capture(
     pixels: &[u8],
     width: u32,
     height: u32,
     dir: &std::path::Path,
-) -> Result<std::path::PathBuf, String> {
-    let png = encode_png(pixels, width, height)?;
+    sign: Option<&crate::signing::Request>,
+) -> Result<(std::path::PathBuf, crate::signing::Signed), String> {
+    let (png, signed) = match sign {
+        Some(request) => encode_signed_png(pixels, width, height, request)?,
+        None => (
+            encode_png(pixels, width, height)?,
+            crate::signing::Signed::NotAsked,
+        ),
+    };
     let stem = file_stem(&file_name_pattern(), chrono::Local::now(), width, height);
-    write_unique(dir, &stem, &png)
+    write_unique(dir, &stem, &png).map(|path| (path, signed))
 }
 
 /// True if `dir` or one of its parents exists as something other than a
@@ -394,15 +457,17 @@ fn short_io_error(e: &std::io::Error) -> String {
 /// dialog offering PNG, JPEG, and WebP formats, with `suggested` (a name
 /// without its extension) filled in, or else the `file_name` pattern's.
 ///
-/// Returns `Ok(Some(path))` on success, `Ok(None)` if the user cancelled,
-/// or `Err` on failure.
+/// Returns `Ok(Some((path, signed)))` on success, `Ok(None)` if the user
+/// cancelled, or `Err` on failure. The file is signed when `sign` asks for
+/// it and the format can carry a signature (not JPEG).
 pub fn save_to_file(
     pixels: Vec<u8>,
     width: u32,
     height: u32,
     default_dir: Option<&std::path::Path>,
     suggested: Option<&str>,
-) -> Result<Option<String>, String> {
+    sign: Option<&crate::signing::Request>,
+) -> Result<Option<(String, crate::signing::Signed)>, String> {
     let stem = match suggested {
         Some(name) => name.to_string(),
         None => file_stem(&file_name_pattern(), chrono::Local::now(), width, height),
@@ -411,8 +476,8 @@ pub fn save_to_file(
 
     if let Some(dir) = default_dir {
         // Auto-save (no dialog), always PNG, never overwriting.
-        let path = save_capture(&pixels, width, height, dir)?;
-        return Ok(Some(path.to_string_lossy().into_owned()));
+        let (path, signed) = save_capture(&pixels, width, height, dir, sign)?;
+        return Ok(Some((path.to_string_lossy().into_owned(), signed)));
     }
 
     // Show dialog with format options
@@ -425,8 +490,8 @@ pub fn save_to_file(
 
     match path {
         Some(p) => {
-            write_image(&p, pixels, width, height)?;
-            Ok(Some(p.to_string_lossy().into_owned()))
+            let signed = write_image(&p, pixels, width, height, sign)?;
+            Ok(Some((p.to_string_lossy().into_owned(), signed)))
         }
         None => Ok(None),
     }
@@ -438,12 +503,17 @@ pub const SAVE_FORMATS: &str = "PNG, JPEG, WebP or BMP";
 /// Write RGBA8 pixels to `path`. The extension picks the format; a name
 /// with no extension is written as PNG. Used by the save dialog and by
 /// `screen-mark capture --save`.
+///
+/// With `sign`, a PNG carries its signature in an `iTXt` chunk and a WebP
+/// or BMP in a file beside it (`signing::sidecar_path`); a JPEG is saved
+/// unsigned, and the result says so.
 pub fn write_image(
     path: &std::path::Path,
     pixels: Vec<u8>,
     width: u32,
     height: u32,
-) -> Result<(), String> {
+    sign: Option<&crate::signing::Request>,
+) -> Result<crate::signing::Signed, String> {
     use image::ImageFormat;
 
     let ext = path
@@ -464,13 +534,26 @@ pub fn write_image(
     };
     let img = image::RgbaImage::from_raw(width, height, pixels)
         .ok_or_else(|| "Failed to create image from pixel data".to_string())?;
-    let result = if format == ImageFormat::Jpeg {
+    // JPEG decoders return slightly different pixels, so it is never signed.
+    let signature = sign.map(|request| match format {
+        ImageFormat::Jpeg => Err(crate::signing::JPEG_UNSIGNED.to_string()),
+        _ => crate::signing::sign(img.as_raw(), width, height, request),
+    });
+    let result = match (format, &signature) {
         // JPEG has no alpha channel.
-        image::DynamicImage::ImageRgba8(img)
+        (ImageFormat::Jpeg, _) => image::DynamicImage::ImageRgba8(img)
             .to_rgb8()
             .save_with_format(path, format)
-    } else {
-        img.save_with_format(path, format)
+            .map_err(|e| e.to_string()),
+        (ImageFormat::Png, Some(Ok(envelope))) => {
+            png_with_signature(img.as_raw(), width, height, envelope)
+                .and_then(|png| std::fs::write(path, png).map_err(|e| e.to_string()))
+        }
+        _ => img
+            .save_with_format(path, format)
+            .map_err(|e| e.to_string()),
     };
-    result.map_err(|e| format!("Failed to save image: {e}"))
+    result.map_err(|e| format!("Failed to save image: {e}"))?;
+    let beside = matches!(format, ImageFormat::WebP | ImageFormat::Bmp);
+    Ok(crate::signing::finish(path, beside, signature))
 }
