@@ -236,3 +236,40 @@ fn hiding_redact_removes_only_its_button() {
     assert!(old.toolbar.redact);
     assert_eq!(old.shortcuts.redact, "x");
 }
+
+#[test]
+fn nothing_under_the_box_shows_in_the_editor_at_any_zoom() {
+    use screen_mark::history::Editable;
+    use screen_mark::renderer::render_overlay;
+    use screen_mark::view::View;
+
+    // Two images that differ only inside the box, marked up and shown
+    // zoomed out (a window pixel averages several image pixels), 1:1 and
+    // zoomed in, with pixel edges falling anywhere.
+    let base = noise(7);
+    let a = with_secret(&base, &noise(100), 20, 12, 44, 30);
+    let b = with_secret(&base, &noise(200), 20, 12, 44, 30);
+    let frame = |pixels: &[u8], view: View| {
+        let image = Editable {
+            pixels: pixels.to_vec(),
+            width: W,
+            height: H,
+            annotations: vec![redact(20.0, 12.0, 24.0, 18.0)],
+        };
+        let mut o = screen_mark::editor::open(image, 200, 150, (90, 90, 90), &Config::default());
+        o.view = view;
+        o.last_mouse_pos = Point::new(199.0, 149.0);
+        let mut pixmap = tiny_skia::Pixmap::new(200, 150).unwrap();
+        render_overlay(&mut o, &mut pixmap);
+        pixmap
+    };
+    for zoom in [0.25, 1.0 / 3.0, 0.37, 0.5, 2.0 / 3.0, 1.0, 1.5, 3.0] {
+        for (x, y) in [(0.0, 0.0), (3.0, 2.0), (10.5, 7.25), (-21.0, -13.5)] {
+            let view = View { zoom, x, y };
+            assert!(
+                frame(&a, view).data() == frame(&b, view).data(),
+                "zoom {zoom} at ({x}, {y}) shows something the box hides"
+            );
+        }
+    }
+}

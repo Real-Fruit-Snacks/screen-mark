@@ -173,3 +173,45 @@ fn signing_is_off_unless_switched_on() {
     let written = toml::to_string(&on).unwrap();
     assert!(written.contains("sign_saved_captures = true"), "{written}");
 }
+
+#[test]
+fn zoom_to_fit_and_to_100_percent_have_their_own_keys() {
+    use screen_mark::keys::KeyId;
+    let cfg = Config::default();
+    assert_eq!(cfg.keys.zoom_fit, "Ctrl+0");
+    assert_eq!(cfg.keys.zoom_100, "Ctrl+1");
+    assert_eq!(cfg.binding(KeyId::ZoomFit), "Ctrl+0");
+    assert_eq!(cfg.binding(KeyId::Zoom100), "Ctrl+1");
+    assert!(cfg.key_report().is_ok());
+    // An older config.toml without them gets them.
+    let old = Config::parse("[keys]\ncopy = \"Ctrl+C\"\n").unwrap();
+    assert_eq!(old.keys.zoom_fit, "Ctrl+0");
+    assert_eq!(old.keys.zoom_100, "Ctrl+1");
+    // They are written out with the rest, and read back.
+    let text = toml::to_string(&cfg).unwrap();
+    assert!(text.contains("zoom_fit = \"Ctrl+0\""), "{text}");
+    let mut set = Config::default();
+    set.set_binding(KeyId::Zoom100, "Ctrl+Shift+1".into());
+    let back = Config::parse(&toml::to_string(&set).unwrap()).unwrap();
+    assert_eq!(back.keys.zoom_100, "Ctrl+Shift+1");
+}
+
+#[test]
+fn a_new_zoom_key_starts_unbound_when_an_older_config_uses_its_keys() {
+    // Ctrl+1 already pins, and the region hotkey is Ctrl+0: those keep
+    // working, and the zoom keys that would take them start unbound.
+    let old = Config::parse("[hotkey]\nregion = \"Ctrl+0\"\n[keys]\npin = \"Ctrl+1\"\n").unwrap();
+    assert_eq!(old.keys.pin, "Ctrl+1");
+    assert_eq!(old.hotkey.region, "Ctrl+0");
+    assert_eq!(old.keys.zoom_fit, "");
+    assert_eq!(old.keys.zoom_100, "");
+    assert!(old.key_report().is_ok());
+    // Only the one that collides.
+    let one = Config::parse("[keys]\nsave = \"Ctrl+1\"\n").unwrap();
+    assert_eq!(one.keys.zoom_fit, "Ctrl+0");
+    assert_eq!(one.keys.zoom_100, "");
+    // Set on purpose, a clash is the user's to see and settle.
+    let both = Config::parse("[keys]\nsave = \"Ctrl+1\"\nzoom_100 = \"Ctrl+1\"\n").unwrap();
+    assert_eq!(both.keys.zoom_100, "Ctrl+1");
+    assert!(!both.key_report().is_ok());
+}

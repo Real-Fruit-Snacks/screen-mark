@@ -15,6 +15,7 @@ use screen_mark::overlay::selection::Selection;
 use screen_mark::overlay::toolbar::{ButtonAction, BUTTONS};
 use screen_mark::state::OverlayState;
 use screen_mark::tools::{hit_test_annotation, scale_annotation, Annotation, ShapeStyle, ToolKind};
+use screen_mark::view::View;
 
 const W: u32 = 800;
 const H: u32 = 600;
@@ -259,80 +260,82 @@ fn image(w: u32, h: u32) -> Editable {
 
 #[test]
 fn an_image_goes_in_the_middle_of_the_screen_at_its_own_size() {
-    let layout = editor::lay_out(&image(200, 100), W, H, (90, 90, 90));
-    assert_eq!((layout.width, layout.height), (W, H));
-    assert_eq!(layout.scale, 1.0);
+    let layout = editor::lay_out(image(200, 100), W, H, (90, 90, 90));
+    assert_eq!((layout.width, layout.height), (200, 100));
     assert_eq!(
         layout.canvas,
         Selection {
-            x: 300.0,
-            y: 250.0,
+            x: 0.0,
+            y: 0.0,
             width: 200.0,
             height: 100.0
         }
     );
-    assert_eq!(pixel(&layout.pixels, W, 0, 0), [90, 90, 90], "backdrop");
-    assert_eq!(pixel(&layout.pixels, W, 300, 250), [30, 30, 30], "image");
-    assert!(matches!(
-        layout.annotations[0],
-        Annotation::Arrow { start, .. } if start == Point::new(310.0, 260.0)
-    ));
+    assert_eq!(
+        layout.view,
+        View {
+            zoom: 1.0,
+            x: 300.0,
+            y: 250.0
+        },
+        "shown 1:1, in the middle"
+    );
+    assert_eq!(pixel(&layout.pixels, 200, 0, 0), [30, 30, 30], "image");
+    assert_eq!(
+        layout.annotations,
+        image(200, 100).annotations,
+        "the annotations stay where they are on the image"
+    );
 }
 
+/// 2.x shrank an image bigger than the screen to fit it, and copied and
+/// saved it at that size. It now keeps its size and annotations, and is
+/// only shown smaller.
 #[test]
-fn an_image_bigger_than_the_screen_is_scaled_to_fit_with_its_annotations() {
-    let layout = editor::lay_out(&image(1600, 600), W, H, (90, 90, 90));
-    assert_eq!(layout.scale, 0.5);
-    assert_eq!(layout.canvas.width, 800.0);
-    assert_eq!(layout.canvas.height, 300.0);
-    match &layout.annotations[0] {
-        Annotation::Arrow {
-            start, thickness, ..
-        } => {
-            assert_eq!(*start, Point::new(5.0, 155.0));
-            assert_eq!(*thickness, 2.0);
+fn an_image_bigger_than_the_screen_keeps_its_size_and_is_shown_to_fit() {
+    let layout = editor::lay_out(image(1600, 600), W, H, (90, 90, 90));
+    assert_eq!((layout.width, layout.height), (1600, 600));
+    assert_eq!(layout.pixels.len(), 1600 * 600 * 4);
+    assert_eq!(layout.canvas.width, 1600.0);
+    assert_eq!(layout.canvas.height, 600.0);
+    assert_eq!(
+        layout.view,
+        View {
+            zoom: 0.5,
+            x: 0.0,
+            y: 150.0
         }
-        a => panic!("{a:?}"),
-    }
+    );
+    assert_eq!(
+        layout.annotations,
+        image(1600, 600).annotations,
+        "not scaled"
+    );
 }
 
 #[test]
 fn a_transparent_image_shows_the_backdrop_through_it() {
     let mut img = image(10, 10);
     img.pixels = [255, 0, 0, 0].repeat(100);
-    let layout = editor::lay_out(&img, 20, 20, (90, 90, 90));
-    assert_eq!(pixel(&layout.pixels, 20, 10, 10), [90, 90, 90]);
+    let layout = editor::lay_out(img, 20, 20, (90, 90, 90));
+    assert_eq!(pixel(&layout.pixels, 10, 5, 5), [90, 90, 90]);
 }
 
 fn editing() -> OverlayState {
-    let layout = editor::lay_out(&image(200, 100), W, H, (90, 90, 90));
-    let mut o = OverlayState::new(
-        CapturedScreen {
-            pixels: layout.pixels,
-            width: W,
-            height: H,
-            x_offset: 0,
-            y_offset: 0,
-            scale_factor: 1.0,
-        },
-        &Config::default(),
-    );
-    o.canvas = Some(layout.canvas);
-    o.selection = Some(layout.canvas);
-    o.annotations = layout.annotations;
-    o
+    editor::open(image(200, 100), W, H, (90, 90, 90), &Config::default())
 }
 
 #[test]
 fn the_selection_stays_on_the_image_so_shrinking_it_crops() {
     let mut o = editing();
-    // A new region dragged partly off the image is cut to it.
+    // The image is shown 1:1 at (300, 250) in the window. A new region
+    // dragged partly off it is cut to it.
     drag(&mut o, (250.0, 200.0), (400.0, 300.0));
     assert_eq!(
         o.selection,
         Some(Selection {
-            x: 300.0,
-            y: 250.0,
+            x: 0.0,
+            y: 0.0,
             width: 100.0,
             height: 50.0
         })
@@ -347,8 +350,8 @@ fn the_selection_stays_on_the_image_so_shrinking_it_crops() {
     assert_eq!(o.selection, o.canvas);
     // Moving the region with the arrow keys can't take it off the image.
     o.selection = Some(Selection {
-        x: 320.0,
-        y: 270.0,
+        x: 20.0,
+        y: 20.0,
         width: 40.0,
         height: 30.0,
     });
@@ -356,7 +359,7 @@ fn the_selection_stays_on_the_image_so_shrinking_it_crops() {
         o.on_key(&KeyInput::named(Named::Right), &keymap());
     }
     let sel = o.selection.unwrap();
-    assert!(sel.x + sel.width <= 500.0, "{sel:?}");
+    assert!(sel.x + sel.width <= 200.0, "{sel:?}");
 }
 
 #[test]
