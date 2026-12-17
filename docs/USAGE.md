@@ -54,6 +54,16 @@ Dark and light modes, switched in Settings › General or with `theme` in the co
 
 *Mark up an image...* in the tray menu opens a PNG, JPEG, WebP or BMP file in the same editor, and *Mark up the clipboard image* takes whatever image was copied last. `screen-mark edit photo.png` does the first from a terminal, and `screen-mark edit` the second. The image opens in the middle of the screen, selected; shrink the selection to crop it. Save suggests `photo (marked up).png`, so the original isn't overwritten by accident. An image bigger than the screen is shown, copied and saved at the size that fits.
 
+## Whole Web Pages
+
+screen-mark captures what is on the screen, so a web page longer than the window comes from the browser instead, then goes into the editor:
+
+- Firefox: right-click the page, *Take Screenshot*, *Save full page*, then *Copy*. Run `screen-mark edit` (or *Mark up the clipboard image* in the tray menu) to open it.
+- Edge: *Settings and more* (`...`), *Screenshot*, *Capture full page*, then copy it. Open it the same way.
+- Chrome: open DevTools (`F12`), press `Ctrl+Shift+P`, run *Capture full size screenshot*. Chrome saves a PNG to Downloads; open it with `screen-mark edit <file>` or *Mark up an image...*.
+
+Firefox and Edge use `Ctrl+Shift+S` for their own screenshot tools, and screen-mark takes that combination for its capture overlay while it runs, so in those browsers it opens screen-mark. Use the browser menus above, or give screen-mark's *Capture a region* another key in Settings › Keys to get the browser shortcut back.
+
 ## History
 
 The last 20 captures are kept in the History window (tray menu). Click one to copy it again. The buttons along the bottom act on the one clicked last: *Copy*, *Mark up* to open it in the editor again, *Save as...*, *Show in folder*, and *Delete*. A capture copied, saved, pinned, uploaded or sent with annotations on it keeps them, so *Mark up* brings back the arrows and text as they were, to move, restyle or fix, not a flat picture. What a Redact box covers is not kept: the copy History keeps is blacked out under each box, so moving the box later shows black. Annotations drawn before a Redact box and under it, and annotations the selection's edge cuts through, are drawn into the picture and can't be changed again; a Redact box and a Spotlight stay editable. Captures kept by version 2.5.1 and earlier still hold what was under their Redact boxes until they leave History or are deleted. From the keyboard, with a capture focused: `Enter` copies, `E` marks up, `S` saves as, `O` shows it in its folder, `Delete` deletes. History lives in `%LocalAppData%\screen-mark\history` (Windows) or `~/.local/share/screen-mark/history` (Linux), never in a roaming profile; *Keep the last 20 captures in History* in Settings turns it off.
