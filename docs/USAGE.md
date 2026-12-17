@@ -86,7 +86,7 @@ There are two ways to scroll:
 
 Limits:
 
-- The image is at most 32,767 pixels tall and 64 million pixels in all (256 MB in memory, held twice for a moment when it ends): an area 3,840 pixels wide stops at 17,476. The capture ends by itself at the limit and keeps what it has.
+- The image keeps to the size Screen Mark handles (see [Saving and Big Images](#saving-and-big-images)): at most 65,535 pixels tall and 134 million pixels in all, 512 MB in memory, held twice for a moment when it ends. An area 3,840 pixels wide stops at 34,952. The capture ends by itself at the limit and keeps what it has.
 - The area must be at least 32 × 64 pixels.
 - A window's own sticky header and footer (rows that stay put while the rest scrolls) appear once, at the top and the bottom.
 
