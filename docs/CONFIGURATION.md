@@ -23,6 +23,9 @@ shape_style = "outline"       # outline | dashed | filled; D switches while mark
 file_name = "screen-mark_{date}_{time}"  # see USAGE.md#file-names
 sign_saved_captures = false   # sign the PNG, WebP and BMP files you save; every signed file carries
                               # this computer's public key, so they can be linked. See SIGNING.md
+check_for_secrets = true      # before Copy, Save, Pin, Upload or Send in the overlay, read the capture
+                              # and warn about keys, tokens, passwords, card numbers and email addresses.
+                              # See USAGE.md#checking-for-secrets
 
 [hotkey]                      # global; "" leaves one unbound
 region = "Ctrl+Shift+S"       # was `capture` in 2.0; that name still works
@@ -61,7 +64,11 @@ name = ""
 
 ## Logs
 
-The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data or text OCR read, starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
+The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data, text OCR read or what the check for secrets matched (only how many and what kind), starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
+
+## Secret Check Notice
+
+With no OCR engine to check captures with, the overlay says so once and notes that in `secret-check-notice.txt`, in the same folder as the log (or `SCREEN_MARK_HOME`). Delete the file to be told again. It holds no capture data.
 
 ## Signing Key
 
@@ -72,7 +79,7 @@ With `sign_saved_captures` on, the first signed save makes a key: `signing-key.p
 - `src/capture/` — one capture backend per platform (Windows, X11, Wayland portal).
 - `src/window_detect.rs`, `src/covered_window.rs` — window capture: the windows on screen, and a covered window taken from its own picture (`src/capture/window_frame.rs`, Windows.Graphics.Capture).
 - `src/tools/` — one file per annotation tool.
-- `src/overlay/` — selection UI, rendering, and keyboard/mouse input (`input.rs`).
+- `src/overlay/` — selection UI, rendering, and keyboard/mouse input (`input.rs`); `hold.rs` holds an output back while the capture is checked for secrets.
 - `src/state.rs` — annotation command stack that undo and redo replay.
 - `src/ocr/` — OCR with word positions: the Windows engine, Tesseract on Linux, and reading big images in tiles.
 - `src/scan.rs` — finds keys, tokens, passwords, card numbers and email addresses in OCR's words.

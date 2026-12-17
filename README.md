@@ -19,6 +19,7 @@ Screenshot capture and annotation for Windows and Linux
 Start `screen-mark` and press **Ctrl+Shift+S**. Click a window or drag a region.
 Press **A** to draw an arrow, **N** to number a step or **X** to cover private details.
 Use **Ctrl+C** to copy or **Ctrl+S** to save.
+If the capture seems to show a key, password or card number, Screen Mark [asks first](docs/USAGE.md#checking-for-secrets): **X** covers what it found, another **Ctrl+C** copies anyway.
 
 On Wayland, bind a desktop shortcut to `screen-mark capture`.
 
