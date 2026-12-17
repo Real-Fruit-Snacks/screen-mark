@@ -49,6 +49,10 @@ pub struct OverlayState {
     pub backdrop: (u8, u8, u8),
     /// Space is held: a left-button drag moves the image instead.
     pub space_held: bool,
+    /// Keys that went down in this overlay and haven't come up yet. A press
+    /// the system calls a repeat counts as one only for these: on X11 a key
+    /// let go of after the last overlay closed still reads as held.
+    pub keys_down: Vec<crate::keys::Key>,
     /// The image is being moved about, by this button.
     pub panning: Option<Pan>,
     /// Ctrl+wheel turned less than one notch so far (a touchpad sends
@@ -204,6 +208,7 @@ impl OverlayState {
             view: crate::view::View::IDENTITY,
             backdrop: crate::theme::bg_2(),
             space_held: false,
+            keys_down: Vec::new(),
             panning: None,
             zoom_wheel: 0.0,
             selection: None,

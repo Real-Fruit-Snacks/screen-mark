@@ -160,10 +160,20 @@ impl OverlayState {
 
     /// A key went down.
     pub fn on_key(&mut self, input: &KeyInput, keymap: &KeyMap) -> Outcome {
+        // A repeat is a key held down since it went down here. On X11 the
+        // last overlay can close before a key comes up, and the next press
+        // of it then arrives marked as a repeat.
+        let mut input = input.clone();
+        if let Some(key) = input.key {
+            input.repeat &= self.keys_down.contains(&key);
+            if !self.keys_down.contains(&key) {
+                self.keys_down.push(key);
+            }
+        }
         if self.fetching.is_some() {
             return Outcome::Nothing;
         }
-        let outcome = self.key_down(input, keymap);
+        let outcome = self.key_down(&input, keymap);
         self.keep_on_canvas();
         // Picking a window, a key that uses the capture (Enter, Ctrl+C,
         // Ctrl+S, ...) takes the window under the pointer, like a click.
@@ -340,10 +350,13 @@ impl OverlayState {
             == Some(&ToolKind::Redact)
     }
 
-    /// A key came up. Only Space matters: letting go of it means the next
-    /// drag works on the image again. A move already under way goes on
-    /// until the button comes up.
+    /// A key came up: its next press is a new one. Letting go of Space also
+    /// means the next drag works on the image again. A move already under
+    /// way goes on until the button comes up.
     pub fn on_key_up(&mut self, input: &KeyInput) -> Outcome {
+        if let Some(key) = input.key {
+            self.keys_down.retain(|&k| k != key);
+        }
         if self.fetching.is_some() || input.logical != Some(Named::Space) || !self.space_held {
             return Outcome::Nothing;
         }
@@ -356,6 +369,7 @@ impl OverlayState {
     pub fn on_focus_lost(&mut self) -> Outcome {
         let held = self.space_held || self.panning.is_some();
         self.space_held = false;
+        self.keys_down.clear();
         self.panning = None;
         self.zoom_wheel = 0.0;
         // A waiting action, and its prompt, are withdrawn: the press that
