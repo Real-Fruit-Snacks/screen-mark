@@ -10,6 +10,13 @@
 //! draws again, and reports the areas that differ, which is all the window
 //! then has to be given. `render_overlay` draws a whole frame the plain way;
 //! tests check that the two always agree.
+//!
+//! The frame is the window. Marking up an image, the image is seen through
+//! the overlay's view (see `view`), zoomed and moved about, with the
+//! backdrop colour around it; a capture is shown 1:1. The selection and
+//! the annotations are in image pixels and go through the view; the
+//! toolbar, the magnifier, the crosshair and the messages are in window
+//! pixels.
 
 use std::num::NonZeroU32;
 
@@ -23,6 +30,7 @@ use crate::tools::{
     annotation_bounding_box, annotation_reach, draw_annotations, measure_text_height,
     measure_text_width, spotlights, Annotation, Backdrop, ToolKind,
 };
+use crate::view::View;
 use tiny_skia::{Paint, PathBuilder, Stroke, Transform};
 
 /// A rectangle of whole pixels: `x0 <= x < x1` and `y0 <= y < y1`.
@@ -37,6 +45,13 @@ pub struct Area {
 impl Area {
     pub fn new(x0: i32, y0: i32, x1: i32, y1: i32) -> Self {
         Self { x0, y0, x1, y1 }
+    }
+
+    /// An area from wide coordinates (as `View::window_area` gives them),
+    /// held to what an `i32` keeps.
+    fn wide(x0: i64, y0: i64, x1: i64, y1: i64) -> Self {
+        let c = |v: i64| v.clamp(i32::MIN as i64 / 2, i32::MAX as i64 / 2) as i32;
+        Self::new(c(x0), c(y0), c(x1), c(y1))
     }
 
     /// Every pixel a rectangle given in fractions of a pixel touches, grown
@@ -121,6 +136,8 @@ pub struct Frame {
     bright: Area,
     /// The spotlights the background was painted for.
     spots: Vec<Area>,
+    /// The view the background was painted through.
+    view: View,
     /// Where the last frame drew over the background.
     drawn: Vec<Area>,
 }
@@ -163,7 +180,8 @@ pub fn render_frame(
 ) -> Vec<Area> {
     let size = (pixmap.width(), pixmap.height());
     let bounds = Area::new(0, 0, size.0 as i32, size.1 as i32);
-    let bright = bright_area(state.selection.as_ref(), bounds);
+    let view = state.view;
+    let bright = bright_area(state.selection.as_ref(), view, bounds);
 
     // The annotation being drawn right now, or the text being typed.
     let (typed, _) = state.text_for_display();
@@ -188,20 +206,22 @@ pub fn render_frame(
     let spots: Vec<Area> = spotlights(&state.annotations, preview.as_ref())
         .into_iter()
         .map(|(x, y, w, h)| {
-            let px = |v: usize| v.min(i32::MAX as usize) as i32;
-            Area::new(
+            let px = |v: usize| v.min(i32::MAX as usize) as i64;
+            let (x0, y0, x1, y1) = view.window_area(
                 px(x),
                 px(y),
                 px(x.saturating_add(w)),
                 px(y.saturating_add(h)),
-            )
-            .intersect(bounds)
+            );
+            Area::wide(x0, y0, x1, y1).intersect(bounds)
         })
         .collect();
 
     // What has to go back to plain background: everything the last frame
-    // drew, and the edges the selection moved over.
-    let from_scratch = !frame.drawn_once || frame.size != size || frame.spots != spots;
+    // drew, and the edges the selection moved over. A new view (a zoom, or
+    // the image moved) changes every pixel.
+    let from_scratch =
+        !frame.drawn_once || frame.size != size || frame.spots != spots || frame.view != view;
     let mut changed = if from_scratch {
         vec![bounds]
     } else {
@@ -210,8 +230,13 @@ pub fn render_frame(
         stale.extend(bright.without(frame.bright));
         stale
     };
+    let scene = Scene {
+        capture: &state.screenshot,
+        view,
+        backdrop: [state.backdrop.0, state.backdrop.1, state.backdrop.2, 255],
+    };
     for area in &changed {
-        paint_background(pixmap, &state.screenshot, bright, &spots, *area);
+        paint_background(pixmap, &scene, bright, &spots, *area);
     }
 
     // Everything else is drawn over background, old or just put back, so a
@@ -228,61 +253,105 @@ pub fn render_frame(
         size,
         bright,
         spots,
+        view,
         drawn: drawn.areas,
     };
     tidy(changed, bounds)
 }
 
-/// The pixels the selection covers, as the background shows them bright.
-fn bright_area(selection: Option<&Selection>, bounds: Area) -> Area {
+/// The window pixels that show the selection, as the background shows
+/// them bright.
+fn bright_area(selection: Option<&Selection>, view: View, bounds: Area) -> Area {
     let Some(sel) = selection else {
         return Area::default();
     };
     // Truncated like a pixel index: -0.5 is pixel 0, 3.9 is pixel 3.
-    let pixel = |v: f32| (v as usize).min(i32::MAX as usize) as i32;
-    Area::new(
+    let pixel = |v: f32| (v as usize).min(i32::MAX as usize) as i64;
+    let (x0, y0, x1, y1) = view.window_area(
         pixel(sel.x),
         pixel(sel.y),
         pixel(sel.x + sel.width),
         pixel(sel.y + sel.height),
-    )
-    .intersect(bounds)
+    );
+    Area::wide(x0, y0, x1, y1).intersect(bounds)
 }
+
+/// What the background is painted from: the image, where the view puts
+/// it, and the backdrop colour (opaque, premultiplied) around it.
+struct Scene<'a> {
+    capture: &'a CapturedScreen,
+    view: View,
+    backdrop: [u8; 4],
+}
+
+/// The image pixels, at most `most` of them spread evenly, that window
+/// pixel `w` stands for zoomed out: those from the one after what `w - 1`
+/// shows to the one `w` shows, inside `0..len`.
+fn footprint(view_owner: impl Fn(i64) -> i64, w: i64, len: i64, most: i64) -> Vec<i64> {
+    let hi = view_owner(w).min(len - 1);
+    let lo = (view_owner(w - 1) + 1).max(0);
+    let n = hi - lo + 1;
+    if n <= 0 {
+        return Vec::new();
+    }
+    if n <= most {
+        return (lo..=hi).collect();
+    }
+    (0..most)
+        .map(|k| lo + (2 * k + 1) * n / (2 * most))
+        .collect()
+}
+
+/// How many image pixels along each side one window pixel averages, at
+/// most, zoomed out: enough to keep text readable, few enough that a frame
+/// of a very large image costs no more than sixteen reads a pixel.
+const MOST_SAMPLES: i64 = 4;
 
 /// How much of a capture pixel is left outside the selection: 153/256, or
 /// 60 %.
 const DIM: u32 = 153;
 
-/// Paint the background into `area`: the capture as it is inside `bright`,
+/// Paint the background into `area`: the image as it is inside `bright`,
 /// dimmed everywhere else. With spotlights, all of that is halved again
-/// except inside `spots`, where the capture shows as it is; the same sum
+/// except inside `spots`, where the image shows as it is; the same sum
 /// the export does (`tools::render_annotations`), so the two agree.
 ///
-/// This is the only place the capture reaches the frame from, so no dimmed
-/// copy of it has to be kept.
+/// The image is seen through the scene's view: 1:1 for a capture, each
+/// image pixel over several window pixels zoomed in, and zoomed out each
+/// window pixel the average of the image pixels it stands for. Window
+/// pixels the image doesn't reach show the backdrop colour, dimmed the
+/// same way.
+///
+/// This is the only place the image reaches the frame from, so no dimmed
+/// or zoomed copy of it has to be kept.
 fn paint_background(
     pixmap: &mut tiny_skia::Pixmap,
-    capture: &CapturedScreen,
+    scene: &Scene,
     bright: Area,
     spots: &[Area],
     area: Area,
 ) {
     let frame_w = pixmap.width() as usize;
+    let capture = scene.capture;
     let capture_w = capture.width as usize;
     let capture_h = (capture.pixels.len() / 4)
         .checked_div(capture_w)
         .unwrap_or(0)
         .min(capture.height as usize);
-    let area = area.intersect(Area::new(
-        0,
-        0,
-        frame_w.min(capture_w) as i32,
-        (pixmap.height() as usize).min(capture_h) as i32,
-    ));
+    let area = area.intersect(Area::new(0, 0, frame_w as i32, pixmap.height() as i32));
     if area.is_empty() {
         return;
     }
     let (x0, x1) = (area.x0 as usize, area.x1 as usize);
+    // A capture, or an image shown 1:1 that covers the area, is copied as
+    // it is; anything else is looked up a pixel at a time (`source_row`).
+    let direct = scene.view.is_identity() && x1 <= capture_w && area.y1 as usize <= capture_h;
+    let columns = if direct {
+        Vec::new()
+    } else {
+        source_columns(scene.view, x0, x1, capture_w)
+    };
+    let mut row = Vec::new();
     // The stretch of each row that is inside the selection, counted from x0.
     let lit = bright.intersect(area);
     let (lit0, lit1) = if lit.is_empty() {
@@ -292,7 +361,12 @@ fn paint_background(
     };
     let out = pixmap.data_mut();
     for y in area.y0 as usize..area.y1 as usize {
-        let src = &capture.pixels[(y * capture_w + x0) * 4..(y * capture_w + x1) * 4];
+        let src: &[u8] = if direct {
+            &capture.pixels[(y * capture_w + x0) * 4..(y * capture_w + x1) * 4]
+        } else {
+            source_row(scene, &columns, y, capture_w, capture_h, &mut row);
+            &row
+        };
         let dst = &mut out[(y * frame_w + x0) * 4..(y * frame_w + x1) * 4];
         let (a, b) = if (lit.y0..lit.y1).contains(&(y as i32)) {
             (lit0 * 4, lit1 * 4)
@@ -319,6 +393,77 @@ fn paint_background(
                 let (from, to) = ((lit.x0 as usize - x0) * 4, (lit.x1 as usize - x0) * 4);
                 dst[from..to].copy_from_slice(&src[from..to]);
             }
+        }
+    }
+}
+
+/// What each window column `x0..x1` shows of an image `capture_w` wide:
+/// the image column (outside `0..capture_w` for the backdrop), and zoomed
+/// out, the columns it averages.
+fn source_columns(view: View, x0: usize, x1: usize, capture_w: usize) -> Vec<(i64, Vec<i64>)> {
+    let zoomed_out = view.zoom < 1.0;
+    (x0..x1)
+        .map(|x| {
+            let x = x as i64;
+            let shown = view.image_col(x);
+            let average = if zoomed_out && (0..capture_w as i64).contains(&shown) {
+                footprint(|w| view.image_col(w), x, capture_w as i64, MOST_SAMPLES)
+            } else {
+                Vec::new()
+            };
+            (shown, average)
+        })
+        .collect()
+}
+
+/// Window row `y` of the image as the scene shows it, over the columns
+/// `source_columns` gave, into `row` (opaque, premultiplied).
+fn source_row(
+    scene: &Scene,
+    columns: &[(i64, Vec<i64>)],
+    y: usize,
+    capture_w: usize,
+    capture_h: usize,
+    row: &mut Vec<u8>,
+) {
+    row.clear();
+    let view = scene.view;
+    let shown_row = view.image_row(y as i64);
+    let on_image = (0..capture_h as i64).contains(&shown_row);
+    let rows = if on_image && view.zoom < 1.0 {
+        footprint(
+            |w| view.image_row(w),
+            y as i64,
+            capture_h as i64,
+            MOST_SAMPLES,
+        )
+    } else {
+        Vec::new()
+    };
+    let pixels = &scene.capture.pixels;
+    let at = |x: i64, y: i64| {
+        let i = (y as usize * capture_w + x as usize) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2]]
+    };
+    for (shown, average) in columns {
+        if !on_image || !(0..capture_w as i64).contains(shown) {
+            row.extend_from_slice(&scene.backdrop);
+        } else if average.is_empty() || rows.is_empty() {
+            let [r, g, b] = at(*shown, shown_row);
+            row.extend_from_slice(&[r, g, b, 255]);
+        } else {
+            let mut sum = [0u32; 3];
+            for &sy in &rows {
+                for &sx in average {
+                    let p = at(sx, sy);
+                    for c in 0..3 {
+                        sum[c] += p[c] as u32;
+                    }
+                }
+            }
+            let n = (rows.len() * average.len()) as u32;
+            let avg = |c: usize| ((sum[c] + n / 2) / n) as u8;
+            row.extend_from_slice(&[avg(0), avg(1), avg(2), 255]);
         }
     }
 }
@@ -451,7 +596,8 @@ fn draw_elements(
     }
 
     // 3. (The selection is bright because the background was painted so.)
-    if let Some(sel) = &state.selection {
+    let view = state.view;
+    if let Some(sel) = state.selection_on_window() {
         // 4. Selection border
         if let Some(rect) = tiny_skia::Rect::from_xywh(sel.x, sel.y, sel.width, sel.height) {
             let path = PathBuilder::from_rect(rect);
@@ -483,17 +629,24 @@ fn draw_elements(
             pixels: &state.screenshot.pixels,
             width: state.screenshot.width,
         },
+        view,
     );
+    // Through a view, positions and line widths are rounded once more, and
+    // a line thinner than a pixel is drawn a pixel wide.
+    let margin = if view.is_identity() { 1.0 } else { 3.0 };
     for annotation in state.annotations.iter().chain(preview) {
-        if let Some((x, y, w, h)) = annotation_reach(annotation) {
-            drawn.add(Area::around(x, y, w, h, 1.0));
+        if let Some(reach) = annotation_reach(annotation) {
+            let (x, y, w, h) = view.rect_to_window(reach);
+            drawn.add(Area::around(x, y, w, h, margin));
         }
     }
 
-    // 6b. Selection highlight around selected annotation
+    // 6b. Selection highlight around selected annotation, a few window
+    //     pixels outside it at any zoom.
     if let Some(idx) = state.selected_index {
         if let Some(ann) = state.annotations.get(idx) {
-            if let Some((bx, by, bw, bh)) = annotation_bounding_box(ann) {
+            if let Some(bbox) = annotation_bounding_box(ann) {
+                let (bx, by, bw, bh) = view.rect_to_window(bbox);
                 render_selection_highlight(pixmap, bx - 4.0, by - 4.0, bw + 8.0, bh + 8.0);
                 // The dashed box, and the corner handles that straddle it.
                 drawn.add(Area::around(bx - 4.0, by - 4.0, bw + 8.0, bh + 8.0, 7.0));
@@ -503,7 +656,7 @@ fn draw_elements(
 
     // 7. The caret, in the text's own colour so it shows on any background,
     //    and a line under text an input method is still composing.
-    if let Some((cx, cy, ch)) = state.text_caret_rect() {
+    if let Some((cx, cy, ch)) = state.text_caret_on_window() {
         let mut paint = Paint::default();
         paint.set_color(state.current_color.into());
         paint.anti_alias = true;
@@ -523,17 +676,22 @@ fn draw_elements(
         let (mut left, mut bottom) = (cx, cy + ch);
         if !state.text_preedit.is_empty() {
             let size = state.text_input_font_size;
-            let w = measure_text_width(&state.text_preedit, size);
-            let y = cy + measure_text_height(size) + 1.0;
+            let w = measure_text_width(&state.text_preedit, size) * view.zoom;
+            let y = cy + measure_text_height(size) * view.zoom + 1.0;
             line(cx - w, y, cx, y, 1.0);
             (left, bottom) = (cx - w, bottom.max(y));
         }
         drawn.add(Area::around(left, cy, cx - left, bottom - cy, 3.0));
     }
 
-    // 8. Toolbar (only if there is a selection)
-    if let (Some(sel), Some(toolbar)) = (state.selection, state.toolbar()) {
-        if let Some(label) = render_size_label(pixmap, &sel, &toolbar) {
+    // 8. Toolbar (only if there is a selection). The size it gives is the
+    //    image's, in image pixels.
+    if let (Some(sel), Some(on_window), Some(toolbar)) = (
+        state.selection,
+        state.selection_on_window(),
+        state.toolbar(),
+    ) {
+        if let Some(label) = render_size_label(pixmap, &on_window, &sel, &toolbar) {
             drawn.add(label);
         }
         render_toolbar(state, &toolbar, pixmap, drawn);
@@ -674,8 +832,10 @@ const MAGNIFIER_ZOOM: i32 = 8;
 
 /// A magnified view of the capture around the pointer, with the pixel under
 /// it outlined and its screen position underneath, so a region can start
-/// and end on an exact pixel. It is part of the overlay only, never of
-/// what is copied or saved. Returns the area it covers.
+/// and end on an exact pixel. Marking up an image, it shows the image's own
+/// pixels at any zoom, and the position on the image. It is part of the
+/// overlay only, never of what is copied or saved. Returns the area it
+/// covers.
 fn render_magnifier(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap) -> Area {
     let pw = pixmap.width() as i32;
     let ph = pixmap.height() as i32;
@@ -683,8 +843,11 @@ fn render_magnifier(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap) -> Are
     let half = MAGNIFIER_CELLS / 2;
     let label_h = 22;
     let gap = 24;
+    // Placed by the pointer on the window; showing the image pixel under it.
     let mx = state.last_mouse_pos.x.floor() as i32;
     let my = state.last_mouse_pos.y.floor() as i32;
+    let under = state.pointer();
+    let (ix, iy) = (under.x.floor() as i32, under.y.floor() as i32);
 
     // Below and to the right of the pointer; on the other side near an edge.
     let mut x = mx + gap;
@@ -709,13 +872,13 @@ fn render_magnifier(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap) -> Are
         if py < 0 || py >= ph {
             continue;
         }
-        let sy = my - half + row / MAGNIFIER_ZOOM;
+        let sy = iy - half + row / MAGNIFIER_ZOOM;
         for col in 0..size {
             let px = x + col;
             if px < 0 || px >= pw {
                 continue;
             }
-            let sx = mx - half + col / MAGNIFIER_ZOOM;
+            let sx = ix - half + col / MAGNIFIER_ZOOM;
             let rgb = (sx >= 0 && sy >= 0 && sx < sw && sy < sh)
                 .then(|| ((sy * sw + sx) * 4) as usize)
                 .and_then(|i| src.get(i..i + 3))
@@ -758,12 +921,17 @@ fn render_magnifier(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap) -> Are
     outline(pixmap, x, y, size, accent);
 
     // The pointer's position on the screen (not in the capture: with a
-    // monitor to the left of the main one these differ).
-    let label = format!(
-        "{}, {}",
-        mx + state.screenshot.x_offset,
-        my + state.screenshot.y_offset
-    );
+    // monitor to the left of the main one these differ), or on the image
+    // being marked up.
+    let label = if state.canvas.is_some() {
+        format!("{ix}, {iy}")
+    } else {
+        format!(
+            "{}, {}",
+            ix + state.screenshot.x_offset,
+            iy + state.screenshot.y_offset
+        )
+    };
     let font_size = 12.0;
     let pill_w = measure_text_width(&label, font_size) + 12.0;
     let pill_y = (y + size + 3) as f32;
@@ -1206,14 +1374,17 @@ fn label_position(
         })
 }
 
+/// The selection's size, in image pixels (`size`), beside where it is on
+/// the window (`sel`).
 fn render_size_label(
     pixmap: &mut tiny_skia::Pixmap,
     sel: &Selection,
+    size: &Selection,
     bar: &Toolbar,
 ) -> Option<Area> {
     let font_size = 14.0;
 
-    let label = format!("{} \u{00D7} {}", sel.width as u32, sel.height as u32);
+    let label = format!("{} \u{00D7} {}", size.width as u32, size.height as u32);
     let text_width = measure_text_width(&label, font_size);
 
     let pad_x: f32 = 8.0;

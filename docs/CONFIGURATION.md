@@ -39,6 +39,8 @@ pin = ""
 ocr = ""
 upload = ""
 send = ""                     # runs [send] command
+zoom_fit = "Ctrl+0"           # marking up an image: show all of it
+zoom_100 = "Ctrl+1"           # marking up an image: one image pixel to a screen pixel
 style = "d"                   # outline / dashed / filled; one key, like a tool
 
 [shortcuts]                   # one key per tool; defaults are in USAGE.md#annotation-tools

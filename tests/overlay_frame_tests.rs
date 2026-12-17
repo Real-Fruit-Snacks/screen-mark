@@ -12,6 +12,7 @@ use screen_mark::overlay::selection::Selection;
 use screen_mark::renderer::{render_frame, render_overlay, to_window_pixels, Area, Frame};
 use screen_mark::state::OverlayState;
 use screen_mark::tools::{ToolKind, TOOL_ORDER};
+use screen_mark::view::{View, ZOOM_LEVELS};
 use tiny_skia::Pixmap;
 
 const W: u32 = 480;
@@ -77,7 +78,7 @@ fn act(o: &mut OverlayState, rng: &mut Rng, keymap: &KeyMap) -> String {
     let key = |o: &mut OverlayState, input: KeyInput| {
         o.on_key(&input, keymap);
     };
-    match rng.below(100) {
+    match rng.below(110) {
         // Mostly the pointer moves, sometimes just off the capture's edge.
         0..=49 => {
             let p = Point::new(
@@ -190,9 +191,57 @@ fn act(o: &mut OverlayState, rng: &mut Rng, keymap: &KeyMap) -> String {
             o.is_selecting = false;
             "new region".into()
         }
-        _ => {
+        99 => {
             key(o, KeyInput::typed("a").with(Mods::CTRL));
             "select all".into()
+        }
+        // Zoom and pan, which only an image being marked up does; the
+        // capture overlay must stay as it is.
+        100..=101 => {
+            let lines = rng.between(-2.0, 2.0).round();
+            o.set_modifiers(Mods::CTRL);
+            o.on_scroll(lines);
+            o.set_modifiers(Mods::NONE);
+            format!("ctrl+wheel {lines}")
+        }
+        102 => {
+            key(o, KeyInput::named(Named::Space));
+            "space down".into()
+        }
+        103 => {
+            o.on_key_up(&KeyInput::named(Named::Space));
+            "space up".into()
+        }
+        104 => {
+            o.on_middle_down();
+            "middle press".into()
+        }
+        105 => {
+            o.on_middle_up();
+            "middle release".into()
+        }
+        106 => {
+            let key_name = ["0", "1"][rng.below(2) as usize];
+            key(o, KeyInput::typed(key_name).with(Mods::CTRL));
+            format!("ctrl+{key_name}")
+        }
+        107 => {
+            o.on_focus_lost();
+            "focus lost".into()
+        }
+        _ => {
+            // Any zoom, at any offset, not only where the keys stop.
+            if !o.editing() {
+                return "no view to change".into();
+            }
+            let zoom =
+                ZOOM_LEVELS[rng.below(ZOOM_LEVELS.len() as u64) as usize] * rng.between(0.8, 1.25);
+            o.view = View {
+                zoom,
+                x: rng.between(-600.0, 300.0),
+                y: rng.between(-600.0, 300.0),
+            };
+            format!("view {:?}", o.view)
         }
     }
 }
@@ -211,11 +260,24 @@ fn first_difference(a: &[u8], b: &[u8], width: u32) -> Option<(u32, u32)> {
 /// changed areas, must equal that frame too. Returns how much of what
 /// whole frames would have sent to the window was sent (1.0 = no saving).
 fn session(seed: u64, steps: usize, config: &Config, setup: impl Fn(&mut OverlayState)) -> f64 {
+    session_of(seed, steps, config, |config| {
+        let mut o = OverlayState::new(capture(W, H), config);
+        setup(&mut o);
+        o
+    })
+}
+
+/// `session`, on the overlay `make` gives.
+fn session_of(
+    seed: u64,
+    steps: usize,
+    config: &Config,
+    make: impl Fn(&Config) -> OverlayState,
+) -> f64 {
     let _turn = my_turn();
     let keymap = KeyMap::from_report(&config.key_report());
     let mut rng = Rng(seed);
-    let mut o = OverlayState::new(capture(W, H), config);
-    setup(&mut o);
+    let mut o = make(config);
 
     let mut patched = Pixmap::new(W, H).unwrap();
     let mut frame = Frame::default();
@@ -225,9 +287,19 @@ fn session(seed: u64, steps: usize, config: &Config, setup: impl Fn(&mut Overlay
     let mut log: Vec<String> = Vec::new();
     let mut patched_pixels = 0i64;
 
+    // A capture is shown 1:1 over the screen it froze, whatever is done.
+    let capture = !o.editing();
     for step in 0..steps {
         if step > 0 {
             log.push(act(&mut o, &mut rng, &keymap));
+        }
+        if capture {
+            assert!(
+                o.view.is_identity() && o.panning.is_none(),
+                "seed {seed}, step {step}: the capture moved ({:?}) after {}",
+                o.view,
+                log.last().map_or("", |s| s.as_str())
+            );
         }
         // As the app does before each frame.
         o.clear_expired_toast();
@@ -674,5 +746,77 @@ fn also_while_text_is_being_typed() {
         o.on_mouse_up();
         o.insert_text("Typed so far\nand a second line");
         o.set_preedit("ni hao");
+    });
+}
+
+// ───────────── marking up an image, zoomed and moved about ─────────────
+
+/// The overlay marking up an `iw` x `ih` image (no two neighbouring pixels
+/// alike) in the W x H window.
+fn editing(iw: u32, ih: u32, config: &Config) -> OverlayState {
+    let shot = capture(iw, ih);
+    let image = screen_mark::history::Editable {
+        pixels: shot.pixels,
+        width: iw,
+        height: ih,
+        annotations: Vec::new(),
+    };
+    screen_mark::editor::open(image, W, H, (90, 90, 90), config)
+}
+
+#[test]
+fn also_marking_up_an_image_zoomed_and_moved_about() {
+    // Bigger than the window: it opens zoomed out to fit, at a zoom that
+    // is none of the levels.
+    session_of(61, 500, &Config::default(), |c| editing(1300, 900, c));
+    // Smaller: it opens 1:1 in the middle, with the backdrop around it.
+    session_of(62, 500, &Config::default(), |c| editing(200, 150, c));
+    // Much bigger: zoomed out past the smallest level.
+    session_of(63, 200, &Config::default(), |c| editing(9000, 700, c));
+}
+
+#[test]
+fn also_with_every_kind_of_annotation_at_several_zooms_and_offsets() {
+    let views = [
+        (71, 0.25, 13.0, -7.0),
+        (72, 2.0 / 3.0, -40.0, 21.5),
+        (73, 0.37, 101.0, 52.0),
+        (74, 3.0, -200.0, -150.0),
+        (75, 16.0, -1700.0, -2900.0),
+        (76, 1.0, 37.0, -11.0),
+    ];
+    for (seed, zoom, x, y) in views {
+        session_of(seed, 250, &Config::default(), |c| {
+            let mut o = editing(W, H, c);
+            o.annotations = every_kind();
+            o.annotations
+                .push(screen_mark::tools::Annotation::Spotlight {
+                    top_left: Point::new(100.0, 60.0),
+                    size: screen_mark::geometry::Size::new(200.0, 120.0),
+                });
+            o.view = View { zoom, x, y };
+            o.active_tool = ToolKind::Select;
+            o.selected_index = Some(7);
+            o
+        });
+    }
+}
+
+#[test]
+fn also_while_text_is_being_typed_on_a_zoomed_image() {
+    session_of(81, 300, &Config::default(), |c| {
+        let mut o = editing(W, H, c);
+        o.view = View {
+            zoom: 2.0,
+            x: -60.0,
+            y: -40.0,
+        };
+        o.active_tool = ToolKind::Text;
+        o.on_cursor_moved(Point::new(120.0, 110.0));
+        o.on_mouse_down();
+        o.on_mouse_up();
+        o.insert_text("Typed so far\nand a second line");
+        o.set_preedit("ni hao");
+        o
     });
 }

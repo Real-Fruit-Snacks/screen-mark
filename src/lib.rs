@@ -37,4 +37,5 @@ pub mod tray;
 pub mod uia;
 pub mod update;
 pub mod upload;
+pub mod view;
 pub mod window_detect;

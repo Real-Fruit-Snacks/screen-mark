@@ -106,8 +106,15 @@ impl OverlayState {
                         1 => "1 annotation".to_string(),
                         n => format!("{n} annotations"),
                     };
+                    // Marking up an image, it may be shown larger or
+                    // smaller than it is.
+                    let shown = if self.editing() {
+                        format!(", shown at {}%", self.view.percent())
+                    } else {
+                        String::new()
+                    };
                     let mut line = format!(
-                        "Selected {} by {} pixels. Tool: {tool}",
+                        "Selected {} by {} pixels{shown}. Tool: {tool}",
                         sel.width.round() as i64,
                         sel.height.round() as i64,
                     );

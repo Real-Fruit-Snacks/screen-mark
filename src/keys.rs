@@ -781,6 +781,10 @@ pub enum KeyId {
     Upload,
     /// Run the `[send] command` on the capture.
     Send,
+    /// Marking up an image: show the whole of it.
+    ZoomFit,
+    /// Marking up an image: one image pixel to a screen pixel.
+    Zoom100,
     /// Switch the shape style (outline, dashed, filled).
     Style,
     /// Index into `ShortcutsConfig::entries()` and `tools::TOOL_ORDER`.
@@ -811,6 +815,8 @@ impl KeyId {
             KeyId::Ocr => "Copy text (OCR)",
             KeyId::Upload => "Upload to Imgur",
             KeyId::Send => "Send (your command)",
+            KeyId::ZoomFit => "Zoom to fit",
+            KeyId::Zoom100 => "Zoom to 100%",
             KeyId::Style => "Shape style",
             KeyId::Tool(i) => TOOL_LABELS.get(i).copied().unwrap_or("Tool"),
         }
@@ -827,6 +833,8 @@ impl KeyId {
             KeyId::Undo => "Ctrl+Z",
             KeyId::Redo => "Ctrl+Shift+Z",
             KeyId::SelectAll => "Ctrl+A",
+            KeyId::ZoomFit => "Ctrl+0",
+            KeyId::Zoom100 => "Ctrl+1",
             KeyId::Style => "D",
             KeyId::Pin | KeyId::Ocr | KeyId::Upload | KeyId::Send => "",
             KeyId::Tool(i) => TOOL_DEFAULTS.get(i).copied().unwrap_or(""),
@@ -849,6 +857,8 @@ impl KeyId {
             KeyId::Ocr,
             KeyId::Upload,
             KeyId::Send,
+            KeyId::ZoomFit,
+            KeyId::Zoom100,
         ]);
         v.extend((0..TOOL_LABELS.len()).map(KeyId::Tool));
         v.push(KeyId::Style);

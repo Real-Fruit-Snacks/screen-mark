@@ -13,13 +13,14 @@ use crate::keys::{self, Key, KeyId, KeyMap, Mods, Named};
 use crate::overlay::selection::{HitZone, Selection};
 use crate::overlay::text_edit;
 use crate::overlay::toolbar::{ButtonAction, Toolbar, BUTTONS};
-use crate::state::OverlayState;
+use crate::state::{OverlayState, Pan};
 use crate::tools::{
     annotation_bounding_box, apply_redo, apply_undo, hit_test_annotation, measure_text_block,
     measure_text_width, move_annotation, recolor_annotation, record_undo, resize_annotation,
     text_line_height, Annotation, AnnotationTool, ResizeHandle, ToolKind, UndoAction, TOOL_ORDER,
 };
 use crate::tools::{annotation_fillable, annotation_style, restyle_annotation, styled_tool};
+use crate::view::View;
 
 /// How close, in pixels, a click has to be to a selection edge, a resize
 /// handle or an annotation to grab it.
@@ -190,6 +191,8 @@ impl OverlayState {
                     });
                     Outcome::Redraw
                 }
+                KeyId::ZoomFit => self.zoom_to_fit(),
+                KeyId::Zoom100 => self.zoom_to_100(),
                 _ => Outcome::Nothing,
             };
         }
@@ -235,6 +238,16 @@ impl OverlayState {
             Some(Named::Delete | Named::Backspace) => self.delete_selected(),
             // Quick copy: the same path as the Copy key and button.
             Some(Named::Enter) if self.selection.is_some() => Outcome::Copy,
+            // Marking up an image, Space held makes a drag move the image.
+            // Ctrl+Space and the like are left to the key map.
+            Some(Named::Space) if self.editing() && !input.mods.has_command() => {
+                let was = std::mem::replace(&mut self.space_held, true);
+                if was {
+                    Outcome::Nothing
+                } else {
+                    Outcome::Redraw
+                }
+            }
             _ => match arrow {
                 Some((dx, dy)) => self.nudge(dx, dy, input.mods.ctrl()),
                 None => Outcome::Nothing,
@@ -242,10 +255,37 @@ impl OverlayState {
         }
     }
 
+    /// A key came up. Only Space matters: letting go of it means the next
+    /// drag works on the image again. A move already under way goes on
+    /// until the button comes up.
+    pub fn on_key_up(&mut self, input: &KeyInput) -> Outcome {
+        if input.logical != Some(Named::Space) || !self.space_held {
+            return Outcome::Nothing;
+        }
+        self.space_held = false;
+        Outcome::Redraw
+    }
+
+    /// The overlay lost the keyboard: a key or button let go of elsewhere
+    /// never comes back up here, so nothing stays held.
+    pub fn on_focus_lost(&mut self) -> Outcome {
+        let held = self.space_held || self.panning.is_some();
+        self.space_held = false;
+        self.panning = None;
+        self.zoom_wheel = 0.0;
+        if held {
+            Outcome::Redraw
+        } else {
+            Outcome::Nothing
+        }
+    }
+
     /// An arrow key, for pixel-exact work. In order of what there is to
     /// move: the selected annotation; the region (with Ctrl, its bottom
     /// right corner, which resizes it); and before a region exists, or
-    /// while one is being dragged out, the mouse pointer itself.
+    /// while one is being dragged out, the mouse pointer itself. Each
+    /// moves by image pixels: zoomed in, a press moves the pointer by
+    /// several window pixels.
     fn nudge(&mut self, dx: f32, dy: f32, resize: bool) -> Outcome {
         let selected = self.selected_index.filter(|i| *i < self.annotations.len());
         if let Some(idx) = selected {
@@ -278,10 +318,16 @@ impl OverlayState {
                 }
                 Outcome::Redraw
             }
-            _ => Outcome::MovePointer(Point::new(
-                (self.last_mouse_pos.x + dx).clamp(0.0, max_w - 1.0),
-                (self.last_mouse_pos.y + dy).clamp(0.0, max_h - 1.0),
-            )),
+            _ => {
+                // An image pixel, but never less than a window pixel: the
+                // pointer can't stop between two.
+                let step = self.view.zoom.max(1.0);
+                let (win_w, win_h) = (self.window.0 as f32, self.window.1 as f32);
+                Outcome::MovePointer(Point::new(
+                    (self.last_mouse_pos.x + dx * step).clamp(0.0, win_w - 1.0),
+                    (self.last_mouse_pos.y + dy * step).clamp(0.0, win_h - 1.0),
+                ))
+            }
         }
     }
 
@@ -529,19 +575,21 @@ impl OverlayState {
         ))
     }
 
-    /// While typing: is `pos` on the text itself (plus a small margin)?
+    /// While typing: is `pos` (image pixels) on the text itself, plus a
+    /// small margin?
     fn on_typed_text(&self, pos: Point) -> bool {
         let size = self.text_input_font_size;
         let (w, h) = measure_text_block(&self.text_input_buffer, size);
         let at = self.text_input_position;
         // An empty line still has a caret to click next to.
         let w = w.max(size * 0.5);
-        pos.x >= at.x - GRAB && pos.x <= at.x + w + GRAB && pos.y >= at.y && pos.y <= at.y + h
+        let grab = self.grab();
+        pos.x >= at.x - grab && pos.x <= at.x + w + grab && pos.y >= at.y && pos.y <= at.y + h
     }
 
     // ───────────────────────── mouse ─────────────────────────
 
-    /// The pointer moved to `pos` (overlay pixels).
+    /// The pointer moved to `pos` (overlay window pixels).
     pub fn on_cursor_moved(&mut self, pos: Point) -> Outcome {
         let outcome = self.cursor_moved(pos);
         self.keep_on_canvas();
@@ -551,8 +599,18 @@ impl OverlayState {
     fn cursor_moved(&mut self, pos: Point) -> Outcome {
         let prev = self.last_mouse_pos;
         self.last_mouse_pos = pos;
-        let dx = pos.x - prev.x;
-        let dy = pos.y - prev.y;
+
+        // Moving the image about: the image follows the pointer.
+        if self.panning.is_some() {
+            let view = self.view.panned(
+                pos.x - prev.x,
+                pos.y - prev.y,
+                self.image_size(),
+                self.window,
+            );
+            self.set_view(view);
+            return Outcome::Redraw;
+        }
 
         // Window capture: select the window under the pointer.
         if let Some(rects) = &self.window_pick {
@@ -563,21 +621,30 @@ impl OverlayState {
                 pos.x as i32 + x_off,
                 pos.y as i32 + y_off,
             );
-            self.selection = hit.map(|(wx, wy, ww, wh)| Selection {
-                x: (wx - x_off) as f32,
-                y: (wy - y_off) as f32,
-                width: ww as f32,
-                height: wh as f32,
+            let view = self.view;
+            self.selection = hit.map(|(wx, wy, ww, wh)| {
+                let corner = view.to_image(Point::new((wx - x_off) as f32, (wy - y_off) as f32));
+                Selection {
+                    x: corner.x,
+                    y: corner.y,
+                    width: ww as f32 / view.zoom,
+                    height: wh as f32 / view.zoom,
+                }
             });
             return Outcome::Redraw;
         }
 
+        // Everything below works on the image under the pointer.
+        let at = self.view.to_image(pos);
         if self.is_selecting {
             if let Some(start) = self.drag_start {
-                let end = self.constrained(Some(start), pos, None);
+                let end = self.constrained(Some(start), self.pixel_at(pos), None);
                 self.selection = Some(Selection::from_points(start, end));
             }
         } else if let Some(zone) = self.drag_zone {
+            // Whole image pixels, so the region stays on them zoomed in.
+            let (now, before) = (self.pixel_at(pos), self.pixel_at(prev));
+            let (dx, dy) = (now.x - before.x, now.y - before.y);
             if let Some(sel) = &mut self.selection {
                 if zone == HitZone::Inside {
                     sel.move_by(dx, dy);
@@ -586,6 +653,7 @@ impl OverlayState {
                 }
             }
         } else {
+            let pos = at;
             match self.active_tool {
                 ToolKind::Select => self.drag_selected(pos),
                 ToolKind::Eyedropper => self.eyedropper_preview = self.color_at(pos),
@@ -622,7 +690,7 @@ impl OverlayState {
         }
     }
 
-    /// The capture's colour under `pos`, if `pos` is on it.
+    /// The capture's colour at `pos` (image pixels), if `pos` is on it.
     fn color_at(&self, pos: Point) -> Option<Color> {
         if pos.x < 0.0 || pos.y < 0.0 {
             return self.eyedropper_preview;
@@ -661,13 +729,21 @@ impl OverlayState {
             };
         }
 
-        let pos = self.last_mouse_pos;
+        // Space held: this drag moves the image.
+        if self.space_held && self.can_pan() {
+            self.panning = Some(Pan::Left);
+            return Outcome::Redraw;
+        }
+
+        // The toolbar is in the window; everything else is on the image.
+        let on_window = self.last_mouse_pos;
+        let pos = self.pointer();
         self.nudging = None;
 
         // Typing: a click on the text moves the caret; a click anywhere
         // else finishes the text first, then does what it would have done.
         if self.text_input_active {
-            if self.toolbar_hit(pos).is_none() && self.on_typed_text(pos) {
+            if self.toolbar_hit(on_window).is_none() && self.on_typed_text(pos) {
                 let size = self.text_input_font_size;
                 self.text_preedit.clear();
                 self.text_caret = text_edit::offset_at_point(
@@ -683,19 +759,20 @@ impl OverlayState {
         }
 
         // 1. The toolbar (only there once a selection exists).
-        if let Some(button) = self.toolbar_hit(pos) {
+        if let Some(button) = self.toolbar_hit(on_window) {
             return self.press_button(button);
         }
 
         // 2. No selection yet: start one.
+        let corner = self.pixel_at(on_window);
         let Some(sel) = self.selection else {
             self.is_selecting = true;
-            self.drag_start = Some(pos);
+            self.drag_start = Some(corner);
             return Outcome::Redraw;
         };
 
         // 3. A selection exists.
-        match sel.hit_test(pos, GRAB) {
+        match sel.hit_test(pos, self.grab()) {
             Some(HitZone::Inside) => {
                 self.press_inside(pos);
                 Outcome::Redraw
@@ -708,7 +785,7 @@ impl OverlayState {
                 // Outside it: drop it and start a new one.
                 self.selection = None;
                 self.is_selecting = true;
-                self.drag_start = Some(pos);
+                self.drag_start = Some(corner);
                 Outcome::Redraw
             }
         }
@@ -786,10 +863,11 @@ impl OverlayState {
         }
 
         // Otherwise the top-most annotation under the pointer.
+        let grab = self.grab();
         let found = self
             .annotations
             .iter()
-            .rposition(|a| hit_test_annotation(a, &pos, GRAB));
+            .rposition(|a| hit_test_annotation(a, &pos, grab));
         let Some(idx) = found else {
             self.selected_index = None;
             return;
@@ -834,18 +912,26 @@ impl OverlayState {
     }
 
     fn mouse_up(&mut self) -> Outcome {
-        let pos = self.last_mouse_pos;
+        // The end of a Space+drag that moved the image.
+        if self.panning == Some(Pan::Left) {
+            self.panning = None;
+            return Outcome::Redraw;
+        }
+        let pos = self.pointer();
 
         if self.is_selecting {
             self.is_selecting = false;
+            let end = self.pixel_at(self.last_mouse_pos);
+            // Two window pixels, whatever the zoom.
+            let least = 2.0 / self.view.zoom;
             let drawn = self
                 .drag_start
                 .take()
                 .map(|start| {
-                    let end = self.constrained(Some(start), pos, None);
+                    let end = self.constrained(Some(start), end, None);
                     Selection::from_points(start, end)
                 })
-                .filter(|sel| sel.width > 2.0 && sel.height > 2.0);
+                .filter(|sel| sel.width > least && sel.height > least);
             // A click, or a drag of a pixel or two, selects nothing.
             self.selection = drawn;
             return if drawn.is_some() && self.finish_on_release {
@@ -912,9 +998,35 @@ impl OverlayState {
         }
     }
 
+    /// The middle button went down: marking up an image, a drag with it
+    /// moves the image.
+    pub fn on_middle_down(&mut self) -> Outcome {
+        if !self.can_pan() || self.panning.is_some() {
+            return Outcome::Nothing;
+        }
+        self.panning = Some(Pan::Middle);
+        Outcome::Redraw
+    }
+
+    /// The middle button came up.
+    pub fn on_middle_up(&mut self) -> Outcome {
+        if self.panning != Some(Pan::Middle) {
+            return Outcome::Nothing;
+        }
+        self.panning = None;
+        Outcome::Redraw
+    }
+
     /// The wheel turned by `lines` (up is positive): the size of whatever
-    /// the active tool draws.
+    /// the active tool draws. Marking up an image, Ctrl+wheel zooms
+    /// instead, about the pointer.
     pub fn on_scroll(&mut self, lines: f32) -> Outcome {
+        if !lines.is_finite() || lines == 0.0 {
+            return Outcome::Nothing;
+        }
+        if self.editing() && self.mods.ctrl() {
+            return self.zoom_by_wheel(lines);
+        }
         if self.text_input_active {
             self.text_input_font_size = (self.text_input_font_size + lines).clamp(10.0, 72.0);
         } else if self.active_tool == ToolKind::StepMarker {
@@ -986,21 +1098,151 @@ impl OverlayState {
         }
     }
 
+    // ───────────────────────── zoom ─────────────────────────
+
+    /// Ctrl+wheel: a zoom level in or out for each notch, about the
+    /// pointer. A touchpad sends parts of a notch, which add up.
+    fn zoom_by_wheel(&mut self, lines: f32) -> Outcome {
+        if self.zoom_wheel != 0.0 && self.zoom_wheel.signum() != lines.signum() {
+            self.zoom_wheel = 0.0;
+        }
+        self.zoom_wheel += lines;
+        let steps = self.zoom_wheel.trunc();
+        if steps == 0.0 {
+            return Outcome::Nothing;
+        }
+        self.zoom_wheel -= steps;
+        let most = crate::view::ZOOM_LEVELS.len() as f32;
+        let view = self.view.stepped(
+            steps.clamp(-most, most) as i32,
+            self.last_mouse_pos,
+            self.image_size(),
+            self.window,
+        );
+        self.set_view(view)
+    }
+
+    /// Marking up an image: the whole image, as it opened.
+    pub fn zoom_to_fit(&mut self) -> Outcome {
+        if !self.editing() {
+            return Outcome::Nothing;
+        }
+        let view = View::fit(self.image_size(), self.window);
+        self.set_view(view)
+    }
+
+    /// Marking up an image: one image pixel to a screen pixel, keeping
+    /// what is in the middle of the window there.
+    pub fn zoom_to_100(&mut self) -> Outcome {
+        if !self.editing() {
+            return Outcome::Nothing;
+        }
+        let middle = Point::new(self.window.0 as f32 / 2.0, self.window.1 as f32 / 2.0);
+        let view = self
+            .view
+            .zoomed(1.0, middle, self.image_size(), self.window);
+        self.set_view(view)
+    }
+
+    /// Show the image through `view`, saying the zoom when it changes.
+    fn set_view(&mut self, view: View) -> Outcome {
+        if view == self.view {
+            return Outcome::Nothing;
+        }
+        let zoomed = view.zoom != self.view.zoom;
+        self.view = view;
+        if zoomed {
+            self.show_toast(format!("Zoom {}%", view.percent()), 1200);
+        }
+        Outcome::Redraw
+    }
+
+    /// Whether a drag may move the image now: only marking up an image,
+    /// and not while typing.
+    fn can_pan(&self) -> bool {
+        self.editing() && !self.text_input_active
+    }
+
     // ───────────────────────── geometry ─────────────────────────
 
-    /// The markup toolbar, once there is a selection to hang it on.
+    /// Marking up an image that was already there, rather than a capture
+    /// of the screen.
+    pub fn editing(&self) -> bool {
+        self.canvas.is_some()
+    }
+
+    /// The image's size in its own pixels.
+    fn image_size(&self) -> (u32, u32) {
+        (self.screenshot.width, self.screenshot.height)
+    }
+
+    /// The image position under the pointer.
+    pub fn pointer(&self) -> Point {
+        self.view.to_image(self.last_mouse_pos)
+    }
+
+    /// The image pixel edge nearest window position `pos`: where a region
+    /// dragged out with the pointer starts and ends, so zoomed in it still
+    /// takes whole pixels.
+    fn pixel_at(&self, pos: Point) -> Point {
+        let at = self.view.to_image(pos);
+        Point::new(at.x.round(), at.y.round())
+    }
+
+    /// `GRAB` in image pixels: zoomed out, the same reach on screen covers
+    /// more of the image.
+    fn grab(&self) -> f32 {
+        GRAB / self.view.zoom.max(1.0 / 64.0)
+    }
+
+    /// The selection where it is in the window.
+    pub fn selection_on_window(&self) -> Option<Selection> {
+        let sel = self.selection?;
+        let (x, y, width, height) = self
+            .view
+            .rect_to_window((sel.x, sel.y, sel.width, sel.height));
+        Some(Selection {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    /// `text_caret_rect` in window pixels: where the caret is drawn, and
+    /// where an input method puts its window.
+    pub fn text_caret_on_window(&self) -> Option<(f32, f32, f32)> {
+        let (x, y, height) = self.text_caret_rect()?;
+        let at = self.view.to_window(Point::new(x, y));
+        Some((at.x, at.y, height * self.view.zoom))
+    }
+
+    /// Where a pin of the selection goes, in virtual-desktop pixels: over
+    /// the selection as it is shown. The overlay window starts at the
+    /// capture's offset, which can be negative on a multi-monitor desktop.
+    pub fn pin_position(&self) -> Option<(i32, i32)> {
+        let sel = self.selection_on_window()?;
+        Some((
+            sel.x as i32 + self.screenshot.x_offset,
+            sel.y as i32 + self.screenshot.y_offset,
+        ))
+    }
+
+    /// The markup toolbar, once there is a selection to hang it on. It is
+    /// placed in the window, around the selection as it is shown there.
     pub fn toolbar(&self) -> Option<Toolbar> {
-        self.selection.as_ref().map(|sel| {
+        self.selection_on_window().map(|sel| {
             Toolbar::position_in(
-                sel,
-                self.screenshot.width as f32,
-                self.screenshot.height as f32,
+                &sel,
+                self.window.0 as f32,
+                self.window.1 as f32,
                 self.visible_buttons.len(),
             )
         })
     }
 
-    /// The toolbar button under `pos`, as an index into `BUTTONS`.
+    /// The toolbar button under `pos` (window pixels), as an index into
+    /// `BUTTONS`.
     pub fn toolbar_hit(&self, pos: Point) -> Option<usize> {
         let visible = self
             .toolbar()?
@@ -1008,9 +1250,10 @@ impl OverlayState {
         self.visible_buttons.get(visible).copied()
     }
 
-    /// The corner handle of annotation `idx` under `pos`.
+    /// The corner handle of annotation `idx` under `pos` (image pixels).
     fn handle_at(&self, idx: usize, pos: Point) -> Option<ResizeHandle> {
         let (x, y, w, h) = annotation_bounding_box(self.annotations.get(idx)?)?;
+        let grab = self.grab();
         [
             (x, y, ResizeHandle::TopLeft),
             (x + w, y, ResizeHandle::TopRight),
@@ -1018,20 +1261,26 @@ impl OverlayState {
             (x + w, y + h, ResizeHandle::BottomRight),
         ]
         .into_iter()
-        .find(|(hx, hy, _)| (pos.x - hx).abs() < GRAB && (pos.y - hy).abs() < GRAB)
+        .find(|(hx, hy, _)| (pos.x - hx).abs() < grab && (pos.y - hy).abs() < grab)
         .map(|(_, _, handle)| handle)
     }
 
     /// The mouse cursor for the pointer's current position.
     pub fn cursor_icon(&self) -> CursorIcon {
-        let pos = self.last_mouse_pos;
+        if self.panning.is_some() {
+            return CursorIcon::Grabbing;
+        }
+        if self.space_held && self.can_pan() {
+            return CursorIcon::Grab;
+        }
+        let pos = self.pointer();
         if self.window_pick.is_some() {
             return CursorIcon::Crosshair;
         }
         if self.text_input_active {
             return CursorIcon::Text;
         }
-        if self.toolbar_hit(pos).is_some() {
+        if self.toolbar_hit(self.last_mouse_pos).is_some() {
             return CursorIcon::Pointer;
         }
         // Dragging, or hovering over, a corner of the selected annotation.
@@ -1053,7 +1302,7 @@ impl OverlayState {
         let zone = self.drag_zone.or_else(|| {
             self.selection
                 .as_ref()
-                .and_then(|sel| sel.hit_test(pos, GRAB))
+                .and_then(|sel| sel.hit_test(pos, self.grab()))
         });
         match zone {
             Some(HitZone::TopLeft | HitZone::BottomRight) => CursorIcon::NwseResize,

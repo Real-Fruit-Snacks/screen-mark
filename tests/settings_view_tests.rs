@@ -636,3 +636,41 @@ fn tabs_that_fit_do_not_scroll() {
         assert!(v.widgets().iter().all(|w| w.rect.is_some()), "{tab:?}");
     }
 }
+
+#[test]
+fn zoom_to_fit_and_to_100_percent_have_rows_in_the_keys_tab() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let current = screen_mark::theme::mode();
+    for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        screen_mark::theme::set_mode(mode);
+        let mut v = view();
+        click(&mut v, Action::SwitchTab(Tab::Keys));
+        // Scrolled down until both rows are in view.
+        for _ in 0..40 {
+            v.render();
+            if v.hit_rect(Action::EditKey(KeyId::Zoom100)).is_some() {
+                break;
+            }
+            v.scroll_by(-1.0);
+        }
+        v.render();
+        assert!(v.hit_rect(Action::EditKey(KeyId::ZoomFit)).is_some());
+        assert!(v.hit_rect(Action::EditKey(KeyId::Zoom100)).is_some());
+        snapshot(&mut v, &format!("keys-zoom-{name}"));
+        // Named for a screen reader, with their bindings.
+        let snap = v.snapshot();
+        for (label, key) in [("Zoom to fit", "Ctrl+0"), ("Zoom to 100%", "Ctrl+1")] {
+            let row = snap
+                .controls
+                .iter()
+                .find(|c| c.label.contains(label))
+                .unwrap_or_else(|| panic!("no control for {label}"));
+            assert_eq!(row.value.as_deref(), Some(key), "{label}");
+        }
+        // Rebinding one works like any other key.
+        click(&mut v, Action::EditKey(KeyId::Zoom100));
+        press(&mut v, Mods::CTRL | Mods::SHIFT, Key::Char('1'));
+        assert_eq!(v.config.keys.zoom_100, "Ctrl+Shift+1");
+    }
+    screen_mark::theme::set_mode(current);
+}

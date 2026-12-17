@@ -393,3 +393,71 @@ fn ocr_reads_the_selection_with_redact_boxes_applied() {
     assert_eq!(pixel(&a, w, 2, 2), pixel(&raw, w, 2, 2));
     assert_eq!(pixel(&a, w, 15, 15), BLACK);
 }
+
+/// Marking up a 3840 x 2160 image on a 1920 x 1080 screen, shown at half
+/// size: the pixels under (3000..3300, 1800..1900) come from `secret`, with
+/// a Text mark and a Redact box over them.
+fn large_image(secret: u32) -> OverlayState {
+    let (w, h) = (3840, 2160);
+    let hidden = (3000, 1800, 3300, 1900);
+    let image = Editable {
+        pixels: with_secret(&noise(30, w, h), &noise(secret, w, h), w, hidden),
+        width: w,
+        height: h,
+        annotations: vec![
+            text(3010.0, 1810.0, "hunter2"),
+            redact(3000.0, 1800.0, 300.0, 100.0),
+            arrow((2900.0, 2000.0), (3100.0, 1850.0)),
+        ],
+    };
+    screen_mark::editor::open(image, 1920, 1080, (90, 90, 90), &Config::default())
+}
+
+#[test]
+fn a_large_image_keeps_nothing_of_a_secret_under_a_redact_box_at_its_own_size() {
+    let (one, two) = (large_image(31), large_image(32));
+    assert_eq!(one.view.zoom, 0.5);
+    // Copy, save and the History picture: full size, and the same.
+    let (a, w, h) = one.flattened_selection().unwrap();
+    assert_eq!((w, h), (3840, 2160));
+    assert!(Some((a, w, h)) == two.flattened_selection());
+    assert_eq!(
+        pixel(&one.flattened_selection().unwrap().0, w, 3150, 1850),
+        BLACK
+    );
+    // What OCR reads.
+    let (r, rw, rh) = one.redacted_selection().unwrap();
+    assert_eq!((rw, rh), (3840, 2160));
+    assert!(Some((r, rw, rh)) == two.redacted_selection());
+    // The markup that keeps it editable.
+    let dir = scratch("large");
+    let file = kept_markup(&dir, &one.editable_selection().unwrap());
+    assert!(!contains(&file, "hunter2"));
+    let reopened = load_editable(&dir.join("capture.png")).unwrap();
+    assert_eq!((reopened.width, reopened.height), (3840, 2160));
+    let other = scratch("large-two");
+    kept_markup(&other, &two.editable_selection().unwrap());
+    assert!(reopened == load_editable(&other.join("capture.png")).unwrap());
+}
+
+#[test]
+fn a_large_image_cropped_while_zoomed_keeps_nothing_under_the_box_either() {
+    let (mut one, mut two) = (large_image(33), large_image(34));
+    for o in [&mut one, &mut two] {
+        o.view = screen_mark::view::View {
+            zoom: 3.0,
+            x: -8900.0,
+            y: -5300.0,
+        };
+        o.selection = Some(Selection {
+            x: 2950.0,
+            y: 1780.0,
+            width: 300.0,
+            height: 200.0,
+        });
+    }
+    let (a, w, h) = one.flattened_selection().unwrap();
+    assert_eq!((w, h), (300, 200));
+    assert!(Some((a, w, h)) == two.flattened_selection());
+    assert!(one.redacted_selection() == two.redacted_selection());
+}
