@@ -28,6 +28,12 @@ fn d_screenshot() -> String {
 fn d_last_region() -> String {
     "Shift+PrintScreen".into()
 }
+fn d_scroll_finish() -> String {
+    "Ctrl+Alt+Enter".into()
+}
+fn d_scroll_cancel() -> String {
+    "Ctrl+Alt+Esc".into()
+}
 fn d_screenshot_area() -> String {
     "monitor".into()
 }
@@ -49,6 +55,7 @@ action_default!(a_redo, "Ctrl+Shift+Z");
 action_default!(a_select_all, "Ctrl+A");
 action_default!(a_zoom_fit, "Ctrl+0");
 action_default!(a_zoom_100, "Ctrl+1");
+action_default!(a_scroll, "PageDown");
 action_default!(a_style, "d");
 
 fn d_shape_style() -> String {
@@ -178,6 +185,15 @@ pub struct HotkeyConfig {
     /// a PNG and copy it.
     #[serde(default = "d_last_region")]
     pub last_region: String,
+    /// Opens the capture overlay to pick the area of a scrolling capture.
+    #[serde(default)]
+    pub scroll_capture: String,
+    /// Finishes a scrolling capture. Registered only while one runs.
+    #[serde(default = "d_scroll_finish")]
+    pub scroll_finish: String,
+    /// Cancels a scrolling capture. Registered only while one runs.
+    #[serde(default = "d_scroll_cancel")]
+    pub scroll_cancel: String,
 }
 
 impl Default for HotkeyConfig {
@@ -186,6 +202,9 @@ impl Default for HotkeyConfig {
             region: d_region(),
             screenshot: d_screenshot(),
             last_region: d_last_region(),
+            scroll_capture: String::new(),
+            scroll_finish: d_scroll_finish(),
+            scroll_cancel: d_scroll_cancel(),
         }
     }
 }
@@ -212,6 +231,9 @@ pub struct KeysConfig {
     /// Run `[send] command` on the capture.
     #[serde(default)]
     pub send: String,
+    /// Start a scrolling capture of the selection.
+    #[serde(default = "a_scroll")]
+    pub scroll: String,
     /// Marking up an image: show the whole of it.
     #[serde(default = "a_zoom_fit")]
     pub zoom_fit: String,
@@ -235,6 +257,7 @@ impl Default for KeysConfig {
             ocr: String::new(),
             upload: String::new(),
             send: String::new(),
+            scroll: a_scroll(),
             zoom_fit: a_zoom_fit(),
             zoom_100: a_zoom_100(),
             style: a_style(),
@@ -617,9 +640,16 @@ impl Config {
     pub fn parse(contents: &str) -> Result<Self, toml::de::Error> {
         let mut cfg: Config = toml::from_str(contents)?;
         let written: toml::Table = toml::from_str(contents)?;
-        let keys = written.get("keys").and_then(|k| k.as_table());
-        for (id, name) in [(KeyId::ZoomFit, "zoom_fit"), (KeyId::Zoom100, "zoom_100")] {
-            if keys.is_some_and(|k| k.contains_key(name)) {
+        let added = [
+            (KeyId::ZoomFit, "keys", "zoom_fit"),
+            (KeyId::Zoom100, "keys", "zoom_100"),
+            (KeyId::Scroll, "keys", "scroll"),
+            (KeyId::ScrollFinish, "hotkey", "scroll_finish"),
+            (KeyId::ScrollCancel, "hotkey", "scroll_cancel"),
+        ];
+        for (id, table, name) in added {
+            let table = written.get(table).and_then(|t| t.as_table());
+            if table.is_some_and(|t| t.contains_key(name)) {
                 continue;
             }
             let taken = cfg
@@ -736,6 +766,10 @@ impl Config {
             KeyId::Region => self.hotkey.region.clone(),
             KeyId::Screenshot => self.hotkey.screenshot.clone(),
             KeyId::LastRegion => self.hotkey.last_region.clone(),
+            KeyId::ScrollCapture => self.hotkey.scroll_capture.clone(),
+            KeyId::ScrollFinish => self.hotkey.scroll_finish.clone(),
+            KeyId::ScrollCancel => self.hotkey.scroll_cancel.clone(),
+            KeyId::Scroll => self.keys.scroll.clone(),
             KeyId::Copy => self.keys.copy.clone(),
             KeyId::Save => self.keys.save.clone(),
             KeyId::Undo => self.keys.undo.clone(),
@@ -763,6 +797,10 @@ impl Config {
             KeyId::Region => self.hotkey.region = value,
             KeyId::Screenshot => self.hotkey.screenshot = value,
             KeyId::LastRegion => self.hotkey.last_region = value,
+            KeyId::ScrollCapture => self.hotkey.scroll_capture = value,
+            KeyId::ScrollFinish => self.hotkey.scroll_finish = value,
+            KeyId::ScrollCancel => self.hotkey.scroll_cancel = value,
+            KeyId::Scroll => self.keys.scroll = value,
             KeyId::Copy => self.keys.copy = value,
             KeyId::Save => self.keys.save = value,
             KeyId::Undo => self.keys.undo = value,

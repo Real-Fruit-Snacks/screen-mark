@@ -648,6 +648,9 @@ pub enum Scope {
     Editor,
     /// Picks a tool while the capture overlay is open.
     Tool,
+    /// Registered with the OS only while a scrolling capture runs, so it
+    /// works in the app being scrolled. The rules of `Global`.
+    Session,
 }
 
 /// Combos the OS or every app relies on. Grabbing them globally would break
@@ -670,7 +673,7 @@ const NEVER_GLOBAL: &[&str] = &[
 /// Settings window shows as-is.
 pub fn validate(b: Binding, scope: Scope) -> Result<(), String> {
     match scope {
-        Scope::Global => {
+        Scope::Global | Scope::Session => {
             if NEVER_GLOBAL
                 .iter()
                 .any(|s| Binding::parse(s).ok().flatten().is_some_and(|nb| nb == b))
@@ -787,6 +790,14 @@ pub enum KeyId {
     Zoom100,
     /// Switch the shape style (outline, dashed, filled).
     Style,
+    /// Open the capture overlay to pick an area for a scrolling capture.
+    ScrollCapture,
+    /// In the capture overlay: start a scrolling capture of the selection.
+    Scroll,
+    /// During a scrolling capture: finish it.
+    ScrollFinish,
+    /// During a scrolling capture: cancel it.
+    ScrollCancel,
     /// Index into `ShortcutsConfig::entries()` and `tools::TOOL_ORDER`.
     Tool(usize),
 }
@@ -794,7 +805,10 @@ pub enum KeyId {
 impl KeyId {
     pub fn scope(self) -> Scope {
         match self {
-            KeyId::Region | KeyId::Screenshot | KeyId::LastRegion => Scope::Global,
+            KeyId::Region | KeyId::Screenshot | KeyId::LastRegion | KeyId::ScrollCapture => {
+                Scope::Global
+            }
+            KeyId::ScrollFinish | KeyId::ScrollCancel => Scope::Session,
             // One bare key, like a tool: it switches how shapes are drawn.
             KeyId::Tool(_) | KeyId::Style => Scope::Tool,
             _ => Scope::Editor,
@@ -818,6 +832,10 @@ impl KeyId {
             KeyId::ZoomFit => "Zoom to fit",
             KeyId::Zoom100 => "Zoom to 100%",
             KeyId::Style => "Shape style",
+            KeyId::ScrollCapture => "Scrolling capture",
+            KeyId::Scroll => "Scrolling capture of region",
+            KeyId::ScrollFinish => "Finish scrolling capture",
+            KeyId::ScrollCancel => "Cancel scrolling capture",
             KeyId::Tool(i) => TOOL_LABELS.get(i).copied().unwrap_or("Tool"),
         }
     }
@@ -836,17 +854,30 @@ impl KeyId {
             KeyId::ZoomFit => "Ctrl+0",
             KeyId::Zoom100 => "Ctrl+1",
             KeyId::Style => "D",
-            KeyId::Pin | KeyId::Ocr | KeyId::Upload | KeyId::Send => "",
+            KeyId::Scroll => "PageDown",
+            KeyId::ScrollFinish => "Ctrl+Alt+Enter",
+            KeyId::ScrollCancel => "Ctrl+Alt+Esc",
+            KeyId::Pin | KeyId::Ocr | KeyId::Upload | KeyId::Send | KeyId::ScrollCapture => "",
             KeyId::Tool(i) => TOOL_DEFAULTS.get(i).copied().unwrap_or(""),
         }
     }
 
     /// The global hotkeys, in Settings order.
-    pub const GLOBALS: [KeyId; 3] = [KeyId::Region, KeyId::Screenshot, KeyId::LastRegion];
+    pub const GLOBALS: [KeyId; 4] = [
+        KeyId::Region,
+        KeyId::Screenshot,
+        KeyId::LastRegion,
+        KeyId::ScrollCapture,
+    ];
 
-    /// Every bindable id, globals first, then editor actions, then tools.
+    /// The keys a scrolling capture registers while it runs.
+    pub const SESSION: [KeyId; 2] = [KeyId::ScrollFinish, KeyId::ScrollCancel];
+
+    /// Every bindable id, globals first, then the scrolling capture's, then
+    /// editor actions, then tools.
     pub fn all() -> Vec<KeyId> {
         let mut v = KeyId::GLOBALS.to_vec();
+        v.extend(KeyId::SESSION);
         v.extend([
             KeyId::Copy,
             KeyId::Save,
@@ -857,6 +888,7 @@ impl KeyId {
             KeyId::Ocr,
             KeyId::Upload,
             KeyId::Send,
+            KeyId::Scroll,
             KeyId::ZoomFit,
             KeyId::Zoom100,
         ]);
@@ -950,8 +982,12 @@ fn collide(a: (KeyId, Binding), b: (KeyId, Binding)) -> bool {
             };
             t.key == o.key && o.mods.without_shift().is_empty()
         }
+        // The scrolling capture's keys are only registered while the
+        // overlay is closed.
+        (Scope::Session, Scope::Editor) | (Scope::Editor, Scope::Session) => false,
         // A global hotkey is grabbed by the OS while the editor is open, so
-        // an editor action on the same keys would never fire.
+        // an editor action on the same keys would never fire; and one held
+        // by a session would take a global hotkey's place.
         _ => a.1 == b.1,
     }
 }
@@ -1001,7 +1037,7 @@ impl KeyMap {
                     KeyId::Style => map.style = map.style.or(Some(*b)),
                     _ => {}
                 },
-                Scope::Global => {}
+                Scope::Global | Scope::Session => {}
             }
         }
         map

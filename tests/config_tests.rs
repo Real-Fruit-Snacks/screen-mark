@@ -215,3 +215,39 @@ fn a_new_zoom_key_starts_unbound_when_an_older_config_uses_its_keys() {
     assert_eq!(both.keys.zoom_100, "Ctrl+1");
     assert!(!both.key_report().is_ok());
 }
+
+#[test]
+fn scrolling_capture_keys_are_read_and_written() {
+    use screen_mark::keys::KeyId;
+    let cfg = Config::default();
+    assert_eq!(cfg.hotkey.scroll_capture, "");
+    assert_eq!(cfg.hotkey.scroll_finish, "Ctrl+Alt+Enter");
+    assert_eq!(cfg.hotkey.scroll_cancel, "Ctrl+Alt+Esc");
+    assert_eq!(cfg.keys.scroll, "PageDown");
+    assert_eq!(cfg.binding(KeyId::ScrollFinish), "Ctrl+Alt+Enter");
+    assert!(cfg.key_report().is_ok());
+    // An older config.toml without them gets them.
+    let old = Config::parse("[hotkey]\nregion = \"Ctrl+Shift+S\"\n").unwrap();
+    assert_eq!(old.hotkey.scroll_finish, "Ctrl+Alt+Enter");
+    assert_eq!(old.keys.scroll, "PageDown");
+    let mut set = Config::default();
+    set.set_binding(KeyId::ScrollCapture, "Ctrl+Shift+D".into());
+    set.set_binding(KeyId::Scroll, "Ctrl+Shift+D".into());
+    let text = toml::to_string(&set).unwrap();
+    assert!(text.contains("scroll_capture = \"Ctrl+Shift+D\""), "{text}");
+    let back = Config::parse(&text).unwrap();
+    assert_eq!(back.binding(KeyId::ScrollCapture), "Ctrl+Shift+D");
+    assert_eq!(back.binding(KeyId::Scroll), "Ctrl+Shift+D");
+}
+
+#[test]
+fn a_new_scrolling_capture_key_starts_unbound_when_an_older_config_uses_its_keys() {
+    let old = Config::parse("[hotkey]\nregion = \"Ctrl+Alt+Enter\"\n[keys]\npin = \"PageDown\"\n")
+        .unwrap();
+    assert_eq!(old.hotkey.region, "Ctrl+Alt+Enter");
+    assert_eq!(old.keys.pin, "PageDown");
+    assert_eq!(old.hotkey.scroll_finish, "");
+    assert_eq!(old.keys.scroll, "");
+    assert_eq!(old.hotkey.scroll_cancel, "Ctrl+Alt+Esc");
+    assert!(old.key_report().is_ok());
+}

@@ -470,3 +470,65 @@ fn rebound_keys_take_effect_and_unbound_keys_do_nothing() {
     assert_eq!(map.tool(Mods::NONE, Key::Char('q')), Some(1));
     assert_eq!(map.editor_action(Mods::CTRL, Key::Char('z')), None);
 }
+
+// ───────────── scrolling capture ─────────────
+
+#[test]
+fn scrolling_capture_has_a_hotkey_an_overlay_key_and_two_session_keys() {
+    assert_eq!(KeyId::ScrollCapture.scope(), Scope::Global);
+    assert_eq!(KeyId::ScrollCapture.default_binding(), "", "unbound");
+    assert!(KeyId::GLOBALS.contains(&KeyId::ScrollCapture));
+    assert_eq!(KeyId::Scroll.scope(), Scope::Editor);
+    assert_eq!(KeyId::Scroll.default_binding(), "PageDown");
+    for id in KeyId::SESSION {
+        assert_eq!(id.scope(), Scope::Session);
+        assert!(KeyId::all().contains(&id));
+    }
+    assert_eq!(KeyId::ScrollFinish.default_binding(), "Ctrl+Alt+Enter");
+    assert_eq!(KeyId::ScrollCancel.default_binding(), "Ctrl+Alt+Esc");
+    // Settings lists the session's keys right after the global hotkeys.
+    let all = KeyId::all();
+    let n = KeyId::GLOBALS.len();
+    assert_eq!(&all[n..n + KeyId::SESSION.len()], &KeyId::SESSION[..]);
+}
+
+#[test]
+fn session_keys_follow_the_rules_for_global_hotkeys() {
+    for ok in ["Ctrl+Alt+Enter", "Ctrl+Alt+Esc", "F9", "Ctrl+Shift+F"] {
+        assert!(validate(b(ok), Scope::Session).is_ok(), "{ok}");
+    }
+    for bad in ["Enter", "Alt+F4", "Ctrl+Alt+Delete", "F"] {
+        assert!(validate(b(bad), Scope::Session).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_session_key_clashes_with_a_global_hotkey_but_not_an_editor_action() {
+    let r = defaults_with(&[(KeyId::ScrollFinish, "Ctrl+Shift+S")]);
+    assert!(r
+        .problem(KeyId::ScrollFinish)
+        .unwrap()
+        .contains("Capture a region"));
+    let r = defaults_with(&[(KeyId::ScrollCancel, "Ctrl+Alt+Enter")]);
+    assert!(r
+        .problem(KeyId::ScrollCancel)
+        .unwrap()
+        .contains("Finish scrolling capture"));
+    // The overlay is closed while a session runs, so its keys are free.
+    let r = defaults_with(&[(KeyId::ScrollFinish, "Ctrl+C")]);
+    assert!(r.is_ok(), "{:?}", r.conflicts);
+}
+
+#[test]
+fn page_down_starts_a_scrolling_capture_in_the_overlay() {
+    let map = KeyMap::from_report(&defaults_with(&[]));
+    assert_eq!(
+        map.editor_action(Mods::NONE, Key::Named(Named::PageDown)),
+        Some(KeyId::Scroll)
+    );
+    // The session's keys are not the overlay's.
+    assert_eq!(
+        map.editor_action(Mods::CTRL | Mods::ALT, Key::Named(Named::Enter)),
+        None
+    );
+}
