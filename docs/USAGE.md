@@ -119,6 +119,10 @@ The last 20 captures are kept in the History window (tray menu). Click one to co
 
 History opens at once and fills in the thumbnails as they are read, off the window's thread. A very tall capture shows its top, as wide as the cell, instead of a sliver of the whole page, and so does the popup after a capture; a file that can't be read shows *Can't show* in its place (and a screen reader hears that it can't be shown). A capture saved as JPEG, WebP or BMP is kept in History as a PNG of the same pixels, not a copy of the file: version 2.5.1 kept the file's bytes under a `.png` name, and History now shows, copies and opens those entries too.
 
+## Pins
+
+*Pin* on the toolbar keeps the capture on screen in an always-on-top window, where it was captured. Drag it to move it, middle-click to copy it, right-click to show its file, `Escape` to close it. A capture bigger than the monitor, such as a selection across two monitors or a long image being marked up, opens fit to the screen: as wide as the work area allows (never enlarged) and no taller than it, at the top. The wheel, the arrow keys, `Page Up`, `Page Down`, `Home` and `End` scroll it, `Shift`+wheel scrolls sideways, and `Ctrl`+wheel or `Ctrl`+`+` and `Ctrl`+`-` zoom between the whole capture and 1:1. Middle-click copies the whole capture at full size, whatever is in view.
+
 ## File Names
 
 Captures are saved as `screen-mark_2026-11-11_143012.png` unless `file_name` in the config says otherwise, and never overwrite: a second capture in the same second gets `_2`. The placeholders are `{date}` (2026-11-11), `{time}` (143012), `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}`, `{width}` and `{height}`; `file_name = "{date} bug report {width}x{height}"` gives `2026-11-11 bug report 1280x720.png`. Characters a file name can't hold become `-`. Settings › Capture shows what the next name will be.
