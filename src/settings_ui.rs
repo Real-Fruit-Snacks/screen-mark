@@ -753,10 +753,10 @@ impl SettingsView {
             self.message = Some((why, MsgKind::Error));
             return Outcome::Redraw; // keep listening
         }
-        if id.scope() == Scope::Global {
+        if matches!(id.scope(), Scope::Global | Scope::Session) {
             // A combination screen-mark itself already uses for another
             // hotkey is a conflict, reported below, not "taken".
-            let ours = KeyId::GLOBALS.iter().any(|o| {
+            let ours = KeyId::GLOBALS.iter().chain(&KeyId::SESSION).any(|o| {
                 *o != id && Binding::parse(&self.config.binding(*o)).ok().flatten() == Some(binding)
             });
             if !ours {
@@ -1654,7 +1654,7 @@ impl SettingsView {
         // While listening, a problem with the currently typed attempt is in
         // the footer; otherwise show the hovered row's problem, if any.
         if self.editing.is_none() && self.message.is_none() {
-            let status_problem = KeyId::GLOBALS.iter().find_map(|id| {
+            let status_problem = KeyId::GLOBALS.iter().chain(&KeyId::SESSION).find_map(|id| {
                 self.statuses
                     .get(id)
                     .and_then(|st| st.describe(&display_binding(&self.config.binding(*id))))
@@ -1938,6 +1938,7 @@ fn keys_layout() -> Vec<KeyRow> {
             }
             let title = match scope {
                 Scope::Global => "Global hotkeys (work in any app)",
+                Scope::Session => "During a scrolling capture (work in any app)",
                 Scope::Editor => "While marking up",
                 Scope::Tool => "Tools (one key each)",
             };
