@@ -373,3 +373,24 @@ fn tab_reaches_the_signing_switch_below_the_fold_and_space_turns_it_on() {
     assert_eq!(press(&mut v, Mods::NONE, Named::PageDown), Outcome::Redraw);
     assert_eq!(press(&mut v, Mods::NONE, Named::PageUp), Outcome::Redraw);
 }
+
+#[test]
+fn tab_reaches_the_check_for_secrets_and_space_turns_it_off() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    v.open_tab(Tab::Capture);
+    v.render();
+    let mut steps = 0;
+    while v.focused().map(|w| w.action) != Some(Action::ToggleSecretCheck) {
+        tab(&mut v);
+        steps += 1;
+        assert!(steps < 40, "Tab never reached the check for secrets");
+    }
+    let rect = v.focused().unwrap().rect.expect("scrolled into view");
+    assert!(rect.1 + rect.3 <= FOOTER_TOP, "above the footer: {rect:?}");
+    press(&mut v, Mods::NONE, Named::Space);
+    assert!(!v.config.general.check_for_secrets);
+    // The next stop is the signing switch below it.
+    tab(&mut v);
+    assert_eq!(v.focused().unwrap().action, Action::ToggleSigning);
+}
