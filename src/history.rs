@@ -178,6 +178,47 @@ impl Editable {
     ///   they are: a Spotlight holds nothing, and drawn in, it would dim
     ///   the image for good.
     pub fn scrubbed(&self) -> Editable {
+        let (kept, mut burned) = self.kept_and_burned();
+        let boxes: Vec<(i64, i64, i64, i64)> = self
+            .annotations
+            .iter()
+            .filter_map(crate::tools::redacted_area)
+            .collect();
+        let mut pixels = if burned.is_empty() {
+            self.pixels.clone()
+        } else {
+            // Drawn with every box in the list, so a Pixelate reaching into
+            // a box averages the box, never what it hides.
+            burned.extend(
+                self.annotations
+                    .iter()
+                    .filter(|a| matches!(a, Annotation::Redact { .. }))
+                    .cloned(),
+            );
+            crate::export::flatten_annotations(&self.pixels, self.width, self.height, &burned)
+        };
+        let (iw, ih) = (self.width as i64, self.height as i64);
+        for &(x0, y0, x1, y1) in &boxes {
+            for y in y0.max(0)..y1.min(ih) {
+                for x in x0.max(0)..x1.min(iw) {
+                    let i = ((y * iw + x) * 4) as usize;
+                    pixels[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        }
+        Editable {
+            pixels,
+            width: self.width,
+            height: self.height,
+            annotations: kept,
+        }
+    }
+
+    /// The marks `scrubbed` keeps editable, and the ones it draws into the
+    /// picture instead (under a later Redact box, or cut by the crop).
+    /// Marks entirely outside the image are in neither list. A signed
+    /// capture's manifest lists the first and counts the second.
+    pub fn kept_and_burned(&self) -> (Vec<Annotation>, Vec<Annotation>) {
         use crate::tools::{annotation_bounding_box, annotation_reach, redacted_area};
         let (w, h) = (self.width as f32, self.height as f32);
         let inside = |(x, y, bw, bh): (f32, f32, f32, f32)| {
@@ -245,35 +286,7 @@ impl Editable {
                 }
             }
         }
-
-        let mut pixels = if burned.is_empty() {
-            self.pixels.clone()
-        } else {
-            // Drawn with every box in the list, so a Pixelate reaching into
-            // a box averages the box, never what it hides.
-            burned.extend(
-                self.annotations
-                    .iter()
-                    .filter(|a| matches!(a, Annotation::Redact { .. }))
-                    .cloned(),
-            );
-            crate::export::flatten_annotations(&self.pixels, self.width, self.height, &burned)
-        };
-        let (iw, ih) = (self.width as i64, self.height as i64);
-        for &(_, (x0, y0, x1, y1)) in &boxes {
-            for y in y0.max(0)..y1.min(ih) {
-                for x in x0.max(0)..x1.min(iw) {
-                    let i = ((y * iw + x) * 4) as usize;
-                    pixels[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
-                }
-            }
-        }
-        Editable {
-            pixels,
-            width: self.width,
-            height: self.height,
-            annotations: kept,
-        }
+        (kept, burned)
     }
 }
 

@@ -161,3 +161,15 @@ fn updates_are_off_and_from_github_unless_set() {
     let again: Config = toml::from_str(&toml::to_string(&proxied).unwrap()).unwrap();
     assert_eq!(again.updates.proxy, proxied.updates.proxy);
 }
+
+#[test]
+fn signing_is_off_unless_switched_on() {
+    assert!(!Config::default().general.sign_saved_captures);
+    // A 2.5.1 config has no such key.
+    let old: Config = toml::from_str("[general]\ndefault_color = \"blue\"\n").unwrap();
+    assert!(!old.general.sign_saved_captures);
+    let on: Config = toml::from_str("[general]\nsign_saved_captures = true\n").unwrap();
+    assert!(on.general.sign_saved_captures);
+    let written = toml::to_string(&on).unwrap();
+    assert!(written.contains("sign_saved_captures = true"), "{written}");
+}

@@ -85,7 +85,8 @@ pub fn folder() -> PathBuf {
 pub fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<PathBuf, String> {
     let dir = folder();
     forget_old(&dir);
-    crate::export::save_capture(pixels, width, height, &dir)
+    // Never signed: a file of Screen Mark's own, not one the user saves.
+    crate::export::save_capture(pixels, width, height, &dir, None).map(|(path, _)| path)
 }
 
 fn forget_old(dir: &Path) {

@@ -30,6 +30,7 @@ use screen_mark::overlay::input::{KeyInput, Outcome as OverlayOutcome};
 use screen_mark::pin::{PinEvent, PinnedWindow};
 use screen_mark::renderer::{render_frame, to_window_pixels, Area, Frame};
 use screen_mark::settings_ui::{Outcome, SettingsView, SettingsWindow, Tab};
+use screen_mark::signing;
 use screen_mark::state::{AppState, OverlayState};
 use screen_mark::toast::{self, Click, Kind, Spec, Toast};
 use screen_mark::tray::{self, TrayEvent, TrayHandle};
@@ -718,10 +719,22 @@ impl App {
         }
     }
 
-    /// Save `shot` to the save folder and copy it, on a worker thread.
-    fn save_and_copy(&mut self, shot: capture::CapturedScreen, monitor: Option<Monitor>) {
+    /// Save `shot`, cut from the desktop capture that covered `desktop`,
+    /// to the save folder and copy it, on a worker thread.
+    fn save_and_copy(
+        &mut self,
+        shot: capture::CapturedScreen,
+        desktop: display::Rect,
+        monitor: Option<Monitor>,
+    ) {
         let folder = self.config.save_folder();
         let history = self.config.general.history_enabled;
+        let sign = self.config.general.sign_saved_captures.then(|| {
+            signing::Request::unmarked(
+                signing::Source::Screen,
+                signing::Crop::within(area_of(&shot), desktop),
+            )
+        });
         self.spawn_job(monitor, move || {
             Some(screen_mark::actions::finish_capture(
                 &shot.pixels,
@@ -731,8 +744,24 @@ impl App {
                 true,
                 history,
                 None,
+                sign.as_ref(),
             ))
         });
+    }
+
+    /// What a signed save says about the overlay's capture, when signing
+    /// is on (Settings › Capture). Ask before the overlay closes.
+    fn sign_request(
+        &self,
+        markup: Option<&screen_mark::history::Editable>,
+    ) -> Option<signing::Request> {
+        if !self.config.general.sign_saved_captures {
+            return None;
+        }
+        let AppState::Capturing(ref overlay) = self.state else {
+            return None;
+        };
+        signing::Request::of_overlay(overlay, markup)
     }
 
     /// One press: capture the monitor under the mouse (or all monitors),
@@ -742,6 +771,7 @@ impl App {
             return;
         };
         let monitor = pointer_monitor();
+        let desktop = area_of(&full);
         let shot = if self.config.screenshot_all_monitors() {
             full
         } else {
@@ -756,7 +786,7 @@ impl App {
             shot.x_offset,
             shot.y_offset
         );
-        self.save_and_copy(shot, monitor);
+        self.save_and_copy(shot, desktop, monitor);
     }
 
     /// One press: capture the area of the last region capture again, then
@@ -801,7 +831,7 @@ impl App {
             rect.x.saturating_add((rect.w / 2) as i32),
             rect.y.saturating_add((rect.h / 2) as i32),
         );
-        self.save_and_copy(shot, monitor);
+        self.save_and_copy(shot, area_of(&full), monitor);
     }
 
     /// Remember where the current selection is on screen, for the
@@ -919,7 +949,12 @@ impl App {
             return;
         };
         self.exit_code = match grab_screens() {
-            Ok(screen) => cli_output(&screen, clipboard, save.as_deref()),
+            Ok(screen) => cli_output(
+                &screen,
+                clipboard,
+                save.as_deref(),
+                self.config.general.sign_saved_captures,
+            ),
             Err(e) => {
                 eprintln!("Capture failed: {e}");
                 1
@@ -1235,9 +1270,12 @@ impl App {
             }),
             HistoryOutcome::Edit(path) => self.edit_from_history(path),
             // The dialog waits on a worker thread, like Save in the editor.
-            HistoryOutcome::SaveAs(path) => self.spawn_job(None, move || {
-                screen_mark::history_ui::save_capture_as(&path)
-            }),
+            HistoryOutcome::SaveAs(path) => {
+                let sign = self.config.general.sign_saved_captures;
+                self.spawn_job(None, move || {
+                    screen_mark::history_ui::save_capture_as(&path, sign)
+                })
+            }
             HistoryOutcome::Show(path) => toast::show_in_folder(&path),
             HistoryOutcome::Nothing | HistoryOutcome::Close | HistoryOutcome::Redraw => {}
         }
@@ -1271,6 +1309,9 @@ impl App {
                 .general
                 .copy_also_saves
                 .then(|| self.config.save_folder());
+            let sign = save_to
+                .as_ref()
+                .and_then(|_| self.sign_request(markup.as_ref()));
             self.close_overlay();
             self.spawn_job(None, move || {
                 Some(screen_mark::actions::finish_capture(
@@ -1281,6 +1322,7 @@ impl App {
                     true,
                     history,
                     markup.as_ref(),
+                    sign.as_ref(),
                 ))
             });
         }
@@ -1298,6 +1340,7 @@ impl App {
         let history = self.config.general.history_enabled;
         let ask = self.config.ask_where_to_save();
         let folder = self.config.save_folder();
+        let sign = self.sign_request(markup.as_ref());
         self.close_overlay();
         if !ask {
             self.spawn_job(None, move || {
@@ -1309,14 +1352,15 @@ impl App {
                     false,
                     history,
                     markup.as_ref(),
+                    sign.as_ref(),
                 ))
             });
             return;
         }
         self.spawn_job(None, move || {
             let thumb = toast::make_thumb(&pixels, w, h, 192, 120);
-            match export::save_to_file(pixels, w, h, None, suggested.as_deref()) {
-                Ok(Some(path)) => {
+            match export::save_to_file(pixels, w, h, None, suggested.as_deref(), sign.as_ref()) {
+                Ok(Some((path, signed))) => {
                     let path = std::path::PathBuf::from(path);
                     if history {
                         screen_mark::actions::keep_markup(
@@ -1324,7 +1368,9 @@ impl App {
                             markup.as_ref(),
                         );
                     }
-                    Some(screen_mark::actions::describe(Some(Ok(path)), None, w, h).thumb(thumb))
+                    let spec =
+                        screen_mark::actions::describe(Some(Ok(path)), None, w, h).thumb(thumb);
+                    Some(screen_mark::actions::note_signature(spec, &signed))
                 }
                 Ok(None) => None, // dialog cancelled
                 Err(e) => Some(screen_mark::actions::describe(Some(Err(e)), None, w, h)),
@@ -2542,9 +2588,19 @@ fn grab_screens() -> Result<capture::CapturedScreen, String> {
         .and_then(|s| s.into_iter().next().ok_or_else(|| "no screen".to_string()))
 }
 
+/// The part of the desktop a capture covers.
+fn area_of(shot: &capture::CapturedScreen) -> display::Rect {
+    display::Rect::new(shot.x_offset, shot.y_offset, shot.width, shot.height)
+}
+
 /// What `capture --clipboard` / `--save` does with a capture. Returns the
-/// exit code.
-fn cli_output(screen: &capture::CapturedScreen, clipboard: bool, save: Option<&str>) -> i32 {
+/// exit code. `sign`: sign the saved file (`sign_saved_captures`).
+fn cli_output(
+    screen: &capture::CapturedScreen,
+    clipboard: bool,
+    save: Option<&str>,
+    sign: bool,
+) -> i32 {
     // --clipboard and --save are independent; both can be given at once.
     if clipboard {
         match export::copy_to_clipboard(&screen.pixels, screen.width, screen.height) {
@@ -2561,14 +2617,19 @@ fn cli_output(screen: &capture::CapturedScreen, clipboard: bool, save: Option<&s
         }
     }
     if let Some(path) = save {
+        let request = sign
+            .then(|| signing::Request::whole(signing::Source::Screen, screen.width, screen.height));
         let written = export::write_image(
             std::path::Path::new(path),
             screen.pixels.clone(),
             screen.width,
             screen.height,
+            request.as_ref(),
         );
         match written {
-            Ok(()) => println!("Saved to {}", path),
+            Ok(signing::Signed::Signed) => println!("Saved to {path}, signed"),
+            Ok(signing::Signed::Unsigned(why)) => println!("Saved to {path}, not signed: {why}"),
+            Ok(signing::Signed::NotAsked) => println!("Saved to {}", path),
             Err(e) => {
                 eprintln!("Save error: {}", e);
                 return 1;
@@ -2606,7 +2667,12 @@ fn run_cli_capture(clipboard: bool, save: Option<String>, delay: u64) {
             std::process::exit(1);
         }
     };
-    let code = cli_output(&screen, clipboard, save.as_deref());
+    let code = cli_output(
+        &screen,
+        clipboard,
+        save.as_deref(),
+        config.general.sign_saved_captures,
+    );
     if code != 0 {
         std::process::exit(code);
     }
@@ -2636,6 +2702,55 @@ fn run_cli_edit(file: Option<std::path::PathBuf>) {
     export::set_file_name(&config.general.file_name);
     let code = run_cli_app(config, Startup::Edit(Box::new(image), name), None);
     std::process::exit(code);
+}
+
+/// `screen-mark verify [FILE] [--trust FP] [--untrust FP]`: say whether a
+/// saved capture is signed, and by which key; mark keys as known or forget
+/// them. Exit codes are in `signing::report`; 1 when nothing could be read.
+fn run_cli_verify(
+    file: Option<std::path::PathBuf>,
+    trust: Option<String>,
+    untrust: Option<String>,
+) {
+    for (fingerprint, add) in [(trust, true), (untrust, false)] {
+        let Some(fingerprint) = fingerprint else {
+            continue;
+        };
+        let changed = if add {
+            signing::trust(&fingerprint)
+        } else {
+            signing::untrust(&fingerprint)
+        };
+        let fp = signing::normalize_fingerprint(&fingerprint).unwrap_or_default();
+        match (changed, add) {
+            (Ok(true), true) => println!("[ok] Marked {fp} as known."),
+            (Ok(false), true) => println!("[i] {fp} was already marked as known."),
+            (Ok(true), false) => println!("[ok] {fp} is no longer marked as known."),
+            (Ok(false), false) => println!("[i] {fp} wasn't marked as known."),
+            (Err(e), _) => {
+                eprintln!("[x] {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let Some(file) = file else {
+        return;
+    };
+    let verdict = match signing::verify_file(&file, &signing::trusted_keys()) {
+        Ok(verdict) => verdict,
+        Err(e) => {
+            eprintln!("[x] {e}");
+            std::process::exit(1);
+        }
+    };
+    let own = signing::own_fingerprint();
+    let (code, lines) = signing::report(&verdict, own.as_deref());
+    for line in lines {
+        println!("{line}");
+    }
+    if code != 0 {
+        std::process::exit(code);
+    }
 }
 
 /// Set when this process is attached to a terminal; on Windows only once
@@ -2771,6 +2886,11 @@ fn main() {
             run_cli_capture(clipboard, save, delay);
         }
         Some(Commands::Edit { file }) => run_cli_edit(file),
+        Some(Commands::Verify {
+            file,
+            trust,
+            untrust,
+        }) => run_cli_verify(file, trust, untrust),
         Some(Commands::Install) => {
             if let Err(e) = screen_mark::installer::install() {
                 screen_mark::installer::show_error(&format!("Install failed: {e}"));

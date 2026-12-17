@@ -47,6 +47,15 @@ pub const WIN_H: u32 = 560;
 const LEFT: f32 = 24.0;
 const CONTENT_TOP: f32 = 98.0;
 const FOOTER_TOP: f32 = WIN_H as f32 - 92.0;
+/// The tallest a tab other than Keys can be drawn (see `render_page`).
+const PAGE_H: f32 = 1200.0;
+
+/// What Settings says beside the signing switch, and what a screen reader
+/// hears with it.
+const SIGNING_NOTE: &str = "Every signed file carries this computer's public key, so the \
+    signed files you share can be linked to each other. A signature shows a file hasn't \
+    changed since it was saved, not who saved it. PNG, WebP and BMP only; JPEG files and \
+    copies are never signed.";
 
 /// Color choices available in settings (name, R, G, B).
 const COLOR_CHOICES: &[(&str, u8, u8, u8)] = &[
@@ -95,6 +104,7 @@ pub enum Action {
     ToggleMagnifier,
     ToggleCopyAlsoSaves,
     ToggleAskWhere,
+    ToggleSigning,
     BrowseDir,
     DefaultDir,
     BrowseUpdateDir,
@@ -185,6 +195,9 @@ pub struct SettingsView {
     cursor: (f32, f32),
     scroll: f32,
     max_scroll: f32,
+    /// Where each control of a scrolling page (any tab but Keys) is when
+    /// not scrolled: its action, top and height. Focus scrolls to it.
+    page_rects: Vec<(Action, f32, f32)>,
     message: Option<(String, MsgKind)>,
     /// Global hotkey statuses (from the running app, updated on capture).
     statuses: HashMap<KeyId, Status>,
@@ -218,6 +231,7 @@ impl SettingsView {
             cursor: (-1.0, -1.0),
             scroll: 0.0,
             max_scroll: 0.0,
+            page_rects: Vec::new(),
             message: None,
             statuses,
             browse_rx: None,
@@ -305,9 +319,11 @@ impl SettingsView {
 
     fn set_focus(&mut self, index: usize) {
         self.focus = self.widgets.get(index).map(|w| w.action);
-        // A key row scrolled out of view comes into it.
-        if let Some(Action::EditKey(id) | Action::ResetKey(id)) = self.focus {
-            self.reveal(id);
+        // A control scrolled out of view comes into it.
+        match self.focus {
+            Some(Action::EditKey(id) | Action::ResetKey(id)) => self.reveal(id),
+            Some(action) => self.reveal_on_page(action),
+            None => {}
         }
     }
 
@@ -489,11 +505,14 @@ impl SettingsView {
         }
     }
 
+    /// Scroll the tab by `lines` (positive: up). Returns true if it moved.
     pub fn scroll_by(&mut self, lines: f32) -> bool {
-        if self.tab != Tab::Keys {
-            return false;
+        if self.tab == Tab::Keys {
+            self.max_scroll = keys_max_scroll();
+        } else {
+            // A page knows how tall it is once drawn.
+            self.layout();
         }
-        self.max_scroll = keys_max_scroll();
         let new = (self.scroll - lines * 26.0).clamp(0.0, self.max_scroll);
         let changed = (new - self.scroll).abs() > f32::EPSILON;
         self.scroll = new;
@@ -545,6 +564,7 @@ impl SettingsView {
                 self.config.updates.auto_check = !self.config.updates.auto_check;
             }
             Action::ToggleCopyAlsoSaves => g.copy_also_saves = !g.copy_also_saves,
+            Action::ToggleSigning => g.sign_saved_captures = !g.sign_saved_captures,
             Action::ToggleAskWhere => {
                 let now = self.config.ask_where_to_save();
                 self.config.general.ask_where_to_save = Some(!now);
@@ -632,6 +652,22 @@ impl SettingsView {
                 self.message = Some((format!("Couldn't save: {e}"), MsgKind::Error));
                 Outcome::Redraw
             }
+        }
+    }
+
+    /// Scroll a page so the control for `action` is in view.
+    fn reveal_on_page(&mut self, action: Action) {
+        if self.tab == Tab::Keys {
+            return;
+        }
+        let Some(&(_, y, h)) = self.page_rects.iter().find(|(a, ..)| *a == action) else {
+            return;
+        };
+        let view_top = CONTENT_TOP - 8.0;
+        if y - 4.0 < view_top + self.scroll {
+            self.scroll = (y - 4.0 - view_top).max(0.0);
+        } else if y + h + 4.0 > FOOTER_TOP + self.scroll {
+            self.scroll = (y + h + 4.0 - FOOTER_TOP).min(self.max_scroll);
         }
     }
 
@@ -878,10 +914,10 @@ impl SettingsView {
         );
 
         match self.tab {
-            Tab::General => self.render_general(&mut p),
-            Tab::Capture => self.render_capture(&mut p),
             Tab::Keys => self.render_keys(&mut p),
-            Tab::Toolbar => self.render_toolbar(&mut p),
+            Tab::General => self.render_page(&mut p, Self::render_general),
+            Tab::Capture => self.render_page(&mut p, Self::render_capture),
+            Tab::Toolbar => self.render_page(&mut p, Self::render_toolbar),
         }
 
         // Footer: message line + buttons.
@@ -979,7 +1015,94 @@ impl SettingsView {
         p
     }
 
-    fn render_general(&mut self, p: &mut Pixmap) {
+    /// A tab other than Keys, drawn on a page as tall as it needs and shown
+    /// between the tab strip and the footer. When it doesn't fit, it scrolls
+    /// with the wheel, Page Up and Page Down, and to whichever control takes
+    /// the focus. As on the Keys tab, a control scrolled out of view stays in
+    /// `widgets` without a place, so Tab and a screen reader still reach it
+    /// and bring it into view.
+    fn render_page(&mut self, p: &mut Pixmap, draw: fn(&mut Self, &mut Pixmap) -> f32) {
+        let view_top = CONTENT_TOP - 8.0;
+        let view_h = FOOTER_TOP - view_top;
+        let shift = self.scroll.round();
+        let (first_hit, first_widget) = (self.hits.len(), self.widgets.len());
+        let mut page = Pixmap::new(WIN_W, PAGE_H as u32).expect("non-zero");
+        fill(
+            &mut page,
+            0.0,
+            0.0,
+            WIN_W as f32,
+            PAGE_H,
+            crate::theme::bg_1(),
+        );
+        // Drawn where it is unscrolled, with the pointer moved to match.
+        let cursor = self.cursor;
+        self.cursor.1 += shift;
+        let bottom = draw(self, &mut page);
+        self.cursor = cursor;
+        self.max_scroll = (bottom + 6.0 - FOOTER_TOP).max(0.0).ceil();
+        if self.scroll > self.max_scroll {
+            // Shorter than when it was scrolled: draw it again, scrolled less.
+            self.scroll = self.max_scroll;
+            self.hits.truncate(first_hit);
+            self.widgets.truncate(first_widget);
+            return self.render_page(p, draw);
+        }
+
+        let visible = |y: f32, h: f32| y >= view_top && y + h <= FOOTER_TOP;
+        self.page_rects.clear();
+        for w in &mut self.widgets[first_widget..] {
+            if let Some((x, y, ww, hh)) = w.rect {
+                self.page_rects.push((w.action, y, hh));
+                let y = y - shift;
+                w.rect = visible(y, hh).then_some((x, y, ww, hh));
+            }
+        }
+        let hits: Vec<HitRect> = self
+            .hits
+            .drain(first_hit..)
+            .map(|h| HitRect {
+                y: h.y - shift,
+                ..h
+            })
+            .filter(|h| visible(h.y, h.h))
+            .collect();
+        self.hits.extend(hits);
+
+        let mut view = Pixmap::new(WIN_W, view_h as u32).expect("non-zero");
+        view.draw_pixmap(
+            0,
+            -(view_top + shift) as i32,
+            page.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        if self.max_scroll > 0.0 {
+            let total = self.max_scroll + view_h;
+            let thumb_h = (view_h * view_h / total).max(24.0);
+            let thumb_y = (view_h - thumb_h) * (shift / self.max_scroll);
+            fill(
+                &mut view,
+                WIN_W as f32 - 10.0,
+                thumb_y,
+                4.0,
+                thumb_h,
+                crate::theme::bg_4(),
+            );
+        }
+        p.draw_pixmap(
+            0,
+            view_top as i32,
+            view.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
+    /// Returns how far down it drew.
+    fn render_general(&mut self, p: &mut Pixmap) -> f32 {
         let mut y = CONTENT_TOP;
         section(p, y, "Default colour");
         y += 22.0;
@@ -1109,9 +1232,11 @@ impl SettingsView {
         let line = format!("{imgur} · {send} · Edit in config.toml");
         let fitted = crate::toast::fit_middle(&line, 12.0, WIN_W as f32 - LEFT * 2.0);
         label(p, LEFT, y, &fitted, 12.0, crate::theme::text_soft());
+        y + 16.0
     }
 
-    fn render_capture(&mut self, p: &mut Pixmap) {
+    /// Returns how far down it drew.
+    fn render_capture(&mut self, p: &mut Pixmap) -> f32 {
         let mut y = CONTENT_TOP;
         let shot = display_binding(&self.config.hotkey.screenshot);
         section(p, y, &format!("Screenshot hotkey ({shot}): save and copy"));
@@ -1273,6 +1398,19 @@ impl SettingsView {
             12.0,
             crate::theme::text_muted(),
         );
+        y += 34.0;
+
+        // Below the fold: the page scrolls to it.
+        section(p, y, "Signed captures");
+        y += 22.0;
+        let sign = self.config.general.sign_saved_captures;
+        self.checkbox(p, y, "Sign the files I save", sign, Action::ToggleSigning);
+        y += 28.0;
+        for line in wrap(SIGNING_NOTE, 12.0, WIN_W as f32 - LEFT * 2.0) {
+            label(p, LEFT, y, &line, 12.0, crate::theme::text_muted());
+            y += 16.0;
+        }
+        y
     }
 
     fn render_keys(&mut self, p: &mut Pixmap) {
@@ -1504,7 +1642,8 @@ impl SettingsView {
         }
     }
 
-    fn render_toolbar(&mut self, p: &mut Pixmap) {
+    /// Returns how far down it drew.
+    fn render_toolbar(&mut self, p: &mut Pixmap) -> f32 {
         let mut y = CONTENT_TOP;
         label(
             p,
@@ -1550,6 +1689,7 @@ impl SettingsView {
             );
             y += 22.0;
         }
+        y
     }
 
     // ───────────── widgets ─────────────
@@ -1747,6 +1887,7 @@ fn spoken_label(action: Action, drawn: &str) -> String {
         Action::BrowseUpdateDir => "Update from a folder".to_string(),
         Action::UpdatesFromGitHub => "Update from GitHub".to_string(),
         Action::ToggleToolbar(_) => format!("Show {drawn} on the toolbar"),
+        Action::ToggleSigning => format!("{drawn}. {SIGNING_NOTE}"),
         _ => drawn.to_string(),
     }
 }

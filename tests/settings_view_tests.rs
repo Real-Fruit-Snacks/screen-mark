@@ -560,3 +560,79 @@ fn keys_list_scrolls_and_clamps() {
     v.render();
     assert!(v.hit_rect(Action::EditKey(KeyId::Region)).is_some());
 }
+
+#[test]
+fn signing_is_off_until_switched_on_and_says_what_the_key_links() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    assert!(!v.config.general.sign_saved_captures);
+    click(&mut v, Action::SwitchTab(Tab::Capture));
+    v.render();
+    // Below the fold: listed for the keyboard and a screen reader, with
+    // the warning in what they hear, but not drawn yet.
+    let switch = v
+        .widgets()
+        .iter()
+        .find(|w| w.action == Action::ToggleSigning)
+        .expect("the switch is on the Capture tab")
+        .clone();
+    assert_eq!(switch.checked, Some(false));
+    assert!(switch.rect.is_none(), "starts below the fold");
+    assert!(v.hit_rect(Action::ToggleSigning).is_none());
+    assert!(
+        switch.label.contains("public key") && switch.label.contains("linked"),
+        "{}",
+        switch.label
+    );
+    // The wheel brings it up; a click turns it on.
+    assert!(v.scroll_by(-100.0));
+    assert!(!v.scroll_by(-100.0), "already at the bottom");
+    click(&mut v, Action::ToggleSigning);
+    assert!(v.config.general.sign_saved_captures);
+    snapshot(&mut v, "capture-signing");
+    // Back at the top, the first controls are where they were.
+    assert!(v.scroll_by(100.0));
+    v.render();
+    assert!(v.hit_rect(Action::ScreenshotAll(false)).is_some());
+    assert!(v.hit_rect(Action::ToggleSigning).is_none());
+    click(&mut v, Action::ToggleCopyAlsoSaves);
+    assert!(v.config.general.copy_also_saves);
+}
+
+#[test]
+fn a_screen_reader_reaches_the_signing_switch_below_the_fold() {
+    use screen_mark::access::Request;
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    click(&mut v, Action::SwitchTab(Tab::Capture));
+    v.render();
+    let index = v
+        .widgets()
+        .iter()
+        .position(|w| w.action == Action::ToggleSigning)
+        .unwrap();
+    assert!(v.snapshot().controls[index].rect.is_none());
+    v.request(Request::Focus(index));
+    v.render();
+    let shown = v.snapshot();
+    assert_eq!(shown.focus, Some(index));
+    assert!(
+        shown.controls[index].rect.is_some(),
+        "focus scrolled it into view"
+    );
+    v.request(Request::Press(index));
+    v.render();
+    assert!(v.config.general.sign_saved_captures);
+    assert_eq!(v.snapshot().controls[index].checked, Some(true));
+}
+
+#[test]
+fn tabs_that_fit_do_not_scroll() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    for tab in [Tab::General, Tab::Toolbar] {
+        click(&mut v, Action::SwitchTab(tab));
+        assert!(!v.scroll_by(-3.0), "{tab:?}");
+        assert!(v.widgets().iter().all(|w| w.rect.is_some()), "{tab:?}");
+    }
+}

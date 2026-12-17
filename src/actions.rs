@@ -12,9 +12,12 @@ use crate::toast::{make_thumb, Click, Kind, Spec, CLICK_HINT};
 /// * `history`: also keep it in the recent-captures history.
 /// * `markup`: what keeps that history entry editable (see
 ///   `history::Editable`), when it has annotations.
+/// * `sign`: sign the saved file (see `signing`). The clipboard drops
+///   it; History keeps the saved file as it is.
 ///
 /// A failure in one step never skips the other: a full disk still copies,
 /// a busy clipboard still saves. The message says exactly which part failed.
+#[allow(clippy::too_many_arguments)]
 pub fn finish_capture(
     pixels: &[u8],
     w: u32,
@@ -23,9 +26,15 @@ pub fn finish_capture(
     copy: bool,
     history: bool,
     markup: Option<&crate::history::Editable>,
+    sign: Option<&crate::signing::Request>,
 ) -> Spec {
-    let saved: Option<Result<PathBuf, String>> =
-        save_to.map(|dir| crate::export::save_capture(pixels, w, h, dir));
+    let mut signed = crate::signing::Signed::NotAsked;
+    let saved: Option<Result<PathBuf, String>> = save_to.map(|dir| {
+        crate::export::save_capture(pixels, w, h, dir, sign).map(|(path, s)| {
+            signed = s;
+            path
+        })
+    });
     let copied: Option<Result<(), String>> =
         copy.then(|| crate::export::copy_to_clipboard(pixels, w, h));
     if history {
@@ -35,7 +44,22 @@ pub fn finish_capture(
         };
         keep_markup(kept, markup);
     }
-    describe(saved, copied, w, h).thumb(make_thumb(pixels, w, h, 192, 120))
+    let spec = describe(saved, copied, w, h).thumb(make_thumb(pixels, w, h, 192, 120));
+    note_signature(spec, &signed)
+}
+
+/// A save's popup, saying so when a signature was asked for and the file
+/// was saved without one.
+pub fn note_signature(spec: Spec, signed: &crate::signing::Signed) -> Spec {
+    match signed {
+        crate::signing::Signed::Unsigned(why) if spec.kind == Kind::Success => {
+            let mut spec = spec;
+            spec.title = format!("{}, not signed", spec.title);
+            spec.detail = why.clone();
+            spec
+        }
+        _ => spec,
+    }
 }
 
 /// Keep a history entry editable, if it was saved and has annotations.
