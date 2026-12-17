@@ -9,7 +9,8 @@
 //! screen's size when the two differ: the overlay is an X window, and it
 //! shows the capture one pixel to one pixel.
 
-use super::{CaptureError, CapturedScreen, ScreenCapture};
+use super::{CaptureError, CapturedScreen, RegionGrabber, ScreenCapture};
+use crate::display::Rect;
 
 pub struct PortalCapturer;
 
@@ -61,6 +62,17 @@ impl ScreenCapture for PortalCapturer {
             y_offset: 0,
             scale_factor: 1.0,
         }])
+    }
+
+    /// The portal takes one whole screenshot per request, and may ask the
+    /// user each time: nothing here can grab part of the screen 10 to 20
+    /// times a second.
+    fn region(&self, _rect: Rect) -> Result<Box<dyn RegionGrabber>, CaptureError> {
+        Err(CaptureError::Unsupported(
+            "Region grabs aren't supported on Wayland: the desktop's screenshot portal takes \
+             one whole screenshot at a time"
+                .to_string(),
+        ))
     }
 }
 
