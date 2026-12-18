@@ -2,7 +2,7 @@ use std::ffi::c_void;
 
 use super::{CaptureError, CapturedScreen, RegionGrabber, ScreenCapture};
 use crate::display::Rect;
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
     GdiFlush, GetDIBits, GetDeviceCaps, MonitorFromRect, SelectObject, BITMAPINFO,
@@ -12,7 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN,
 };
 
 pub struct WindowsCapturer;
@@ -281,6 +282,14 @@ impl RegionGrabber for WindowsRegion {
             *d = [s[2], s[1], s[0], 255];
         }
         Ok(&self.shot)
+    }
+
+    fn pointer(&self) -> Option<(i32, i32)> {
+        // The process is per-monitor DPI aware: the position is in the same
+        // physical pixels the grab is.
+        let mut p = POINT::default();
+        unsafe { GetCursorPos(&mut p) }.ok()?;
+        Some((p.x, p.y))
     }
 }
 

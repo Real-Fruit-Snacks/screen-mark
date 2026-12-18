@@ -220,4 +220,11 @@ impl RegionGrabber for X11Region {
         )?;
         Ok(&self.shot)
     }
+
+    fn pointer(&self) -> Option<(i32, i32)> {
+        let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+        reply
+            .same_screen
+            .then_some((reply.root_x as i32, reply.root_y as i32))
+    }
 }

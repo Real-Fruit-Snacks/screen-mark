@@ -69,6 +69,13 @@ pub trait RegionGrabber {
     /// Grab the rectangle now: opaque RGBA8, `rect()`'s size, at its
     /// position. The buffer is overwritten by the next grab.
     fn grab(&mut self) -> Result<&CapturedScreen, CaptureError>;
+
+    /// Where the pointer is, in virtual-desktop pixels, when that can be
+    /// told. Many lists light up the line under it, and the stitcher keeps
+    /// that line out of the image.
+    fn pointer(&self) -> Option<(i32, i32)> {
+        None
+    }
 }
 
 /// Create a platform-appropriate screen capturer.

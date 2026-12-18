@@ -5,7 +5,7 @@
 //! and controls go on made-up monitors, and that a Redact box drawn on the
 //! stitched result keeps what it covers out of everything written.
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -112,6 +112,9 @@ struct PageGrab {
     page_h: u32,
     view: Arc<View>,
     shot: CapturedScreen,
+    /// The pointer's height on the desktop, over the page: the 20 rows
+    /// around it lit, as a list lights the line under the pointer.
+    pointer: Option<Arc<AtomicI32>>,
 }
 
 impl PageGrab {
@@ -129,6 +132,19 @@ impl PageGrab {
                 y_offset: 0,
                 scale_factor: 1.0,
             },
+            pointer: None,
+        }
+    }
+}
+
+/// Rows `y - 10..y + 10` of a frame with a pale tint behind the dark.
+fn light(px: &mut [u8], y: u32) {
+    let stride = W as usize * 4;
+    for row in px.chunks_exact_mut(stride).skip(y as usize - 10).take(20) {
+        for p in row.as_chunks_mut::<4>().0 {
+            if p[..3] == [255, 255, 255] {
+                p[..3].copy_from_slice(&[220, 235, 250]);
+            }
         }
     }
 }
@@ -152,7 +168,14 @@ impl RegionGrabber for PageGrab {
         let top = top.min(self.page_h - H);
         v.top.store(top, Ordering::SeqCst);
         self.shot.pixels.copy_from_slice(rows(&self.page, top, H));
+        if let Some(y) = &self.pointer {
+            light(&mut self.shot.pixels, y.load(Ordering::SeqCst) as u32);
+        }
         Ok(&self.shot)
+    }
+    fn pointer(&self) -> Option<(i32, i32)> {
+        let y = self.pointer.as_ref()?.load(Ordering::SeqCst);
+        Some((W as i32 / 2, y))
     }
 }
 
@@ -288,6 +311,38 @@ fn scrolling_by_hand_builds_the_page_as_the_frames_come() {
     let image = s.finish(Stop::Finished);
     assert_eq!(image.status, Status::Finished);
     assert_page_top(&image, &page, 1200);
+}
+
+/// The pointer near the bottom of the area lights a line in the rows each
+/// frame adds; the next frame shows them unlit, and they are taken from it.
+/// Moving the pointer over other lines while the view holds still is no
+/// scroll. Only the last frame's lit line is left, as it was on screen.
+#[test]
+fn the_line_lit_under_the_pointer_stays_out_of_the_image() {
+    let page = Arc::new(page(W, 1200, 1));
+    let view = Arc::new(View::default());
+    let t0 = Instant::now();
+    let pointer = Arc::new(AtomicI32::new(170));
+    let mut grab = PageGrab::new(Arc::clone(&page), Arc::clone(&view));
+    grab.pointer = Some(Arc::clone(&pointer));
+    let mut s = Session::start(Box::new(grab), t0).unwrap();
+    let mut now = t0;
+    for top in (50..=1000).step_by(50) {
+        view.scroll_to(top);
+        now = run_until(&mut s, now, now + GRAB_EVERY * 2);
+        assert_eq!(s.progress().height, top + H, "after scrolling to {top}");
+    }
+    for y in [150, 130, 100, 60, 40, 170] {
+        pointer.store(y, Ordering::SeqCst);
+        now = run_until(&mut s, now, now + GRAB_EVERY * 2);
+        assert_eq!(s.progress().height, 1000 + H, "pointer at {y}");
+        assert_eq!(s.progress().note, None, "pointer at {y}");
+    }
+    let image = s.finish(Stop::Finished);
+    assert_eq!(image.status, Status::Finished);
+    let mut want = page.to_vec();
+    light(&mut want[1000 * W as usize * 4..], 170);
+    assert!(image.pixels == want, "only the last frame's line is lit");
 }
 
 #[test]
