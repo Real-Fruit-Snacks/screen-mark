@@ -569,3 +569,17 @@ mod v2_5_1 {
         pub annotations: Vec<Annotation>,
     }
 }
+
+#[test]
+fn an_entry_gone_by_the_time_its_markup_is_written_keeps_nothing() {
+    // The markup is written after the popup, once the walk is in, so
+    // History can be cleared or the entry deleted before then. Its clean
+    // picture and element names must not be left behind on their own.
+    let dir = scratch("gone");
+    let png = dir.join("capture.png");
+    let e = editable(vec![arrow_to(20.0, 20.0)], Some(snapshot()));
+    screen_mark::actions::keep_markup(Ok(png.clone()), Some(Markup::new(e)));
+    assert!(!markup_path(&png).exists());
+    assert!(every_file(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

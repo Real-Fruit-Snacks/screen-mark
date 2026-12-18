@@ -121,11 +121,22 @@ pub fn save_as(
 /// Waits for the capture's UI elements when they are still being read, up
 /// to their time limit (see `history::Markup::finish`): never on the UI
 /// thread.
+///
+/// History can be cleared, or the entry deleted, during that wait. Then
+/// nothing is kept: a markup file on its own would hold the clean picture
+/// and the element names after the user had removed them.
 pub fn keep_markup(kept: Result<PathBuf, String>, markup: Option<crate::history::Markup>) {
     match (kept, markup) {
         (Ok(png), Some(m)) => {
-            if let Err(e) = crate::history::write_markup(&png, &m.finish()) {
+            let editable = m.finish();
+            if !png.exists() {
+                return;
+            }
+            if let Err(e) = crate::history::write_markup(&png, &editable) {
                 tracing::warn!("{e}");
+            } else if !png.exists() {
+                // Removed while the markup was being written.
+                let _ = std::fs::remove_file(crate::history::markup_path(&png));
             }
         }
         (Err(e), _) => tracing::warn!("Couldn't add the capture to History: {e}"),
