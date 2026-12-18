@@ -275,15 +275,7 @@ fn one(
             what: placement.unplaced.iter().map(|u| u.describe()).collect(),
         };
     }
-    let frames: Vec<(crate::anchors::Rect, u32)> = taken
-        .windows
-        .iter()
-        .map(|s| {
-            let (x, y, w, h) = s.window.rect;
-            (crate::anchors::Rect::new(x, y, w, h), s.window.pid)
-        })
-        .collect();
-    if crate::retake::window_over(placement, &frames) {
+    if crate::retake::window_over(placement, &crate::retake::frames(&taken.windows)) {
         return person(Hold::WindowOver);
     }
     let r = placement.region;

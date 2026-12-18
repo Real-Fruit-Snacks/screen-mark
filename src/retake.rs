@@ -566,6 +566,14 @@ pub fn window_over(placement: &Placement, windows: &[(Rect, u32)]) -> bool {
         .any(|(frame, pid)| !ours.contains(pid) && frame.intersects(&placement.region))
 }
 
+/// The windows `window_over` looks at: each one's frame and process id,
+/// front to back.
+pub fn frames(seen: &[Seen]) -> Vec<(Rect, u32)> {
+    seen.iter()
+        .map(|s| (rect_of(s.window.rect), s.window.pid))
+        .collect()
+}
+
 // ───────────── the recording `screen-mark reshoot` reads ─────────────
 
 /// How a recording's file name ends, beside its image: `login.png` and
@@ -800,6 +808,10 @@ pub trait Desktop {
     fn area(&mut self) -> Rect;
     /// The windows on screen now, front to back.
     fn windows(&mut self) -> Vec<Seen>;
+    /// Bring `window` in front of the other windows, as a click on it
+    /// would, and wait until it shows there. False when it can't be: it
+    /// is gone, or Windows keeps another program in front.
+    fn raise(&mut self, window: &crate::window_detect::DetectedWindow) -> bool;
     /// A picture of the whole virtual desktop, now.
     fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String>;
     /// Read the UI elements of `windows[t]` for each `t` in `targets`,
@@ -870,12 +882,32 @@ pub fn known_windows(seen: &[Seen]) -> Snapshot {
 /// the marks (see `place`). The windows are found before the grab, so the
 /// walk starts as soon as the picture is taken; the snapshot is waited for
 /// up to its deadline.
+///
+/// A window of another program over the region, in front of the region's
+/// window, would be in the picture and under the marks: the window the
+/// person used since, or the one History leaves in front when it closes.
+/// The region's window is brought forward first, and the windows are read
+/// again in their new order. What stays in front (an always-on-top window,
+/// or any window when Windows won't let it come forward) is still over it.
 pub fn take(recording: &Recording, desktop: &mut dyn Desktop) -> Result<Taken, Untaken> {
-    let seen = desktop.windows();
-    let known = known_windows(&seen);
-    let first = recording
+    let mut seen = desktop.windows();
+    let mut known = known_windows(&seen);
+    let mut first = recording
         .place(&known, desktop.area())
         .map_err(Untaken::Refused)?;
+    if window_over(&first, &frames(&seen)) {
+        let window = first
+            .region_window
+            .and_then(|i| seen.get(i))
+            .map(|s| s.window);
+        if window.is_some_and(|w| desktop.raise(&w)) {
+            seen = desktop.windows();
+            known = known_windows(&seen);
+            first = recording
+                .place(&known, desktop.area())
+                .map_err(Untaken::Refused)?;
+        }
+    }
     let mut targets: Vec<usize> = first.windows.iter().flatten().copied().collect();
     targets.sort_unstable();
     targets.dedup();
@@ -1029,6 +1061,16 @@ impl Desktop for System {
                 window,
             })
             .collect()
+    }
+
+    fn raise(&mut self, window: &crate::window_detect::DetectedWindow) -> bool {
+        let raised = crate::window_detect::bring_forward(window.handle);
+        if raised {
+            tracing::info!("Brought the capture's window in front of the one over it");
+        } else {
+            tracing::info!("Couldn't bring the capture's window in front of the one over it");
+        }
+        raised
     }
 
     fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String> {

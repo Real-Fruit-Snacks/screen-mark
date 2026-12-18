@@ -162,9 +162,17 @@ fn record(dir: &Path, name: &str, marks: Vec<Annotation>) -> Vec<u8> {
 /// other windows in front of it, as (frame, process id).
 struct Fake {
     seen: Vec<Seen>,
-    walked: Option<Snapshot>,
+    /// The walk finds nothing (the stand-in for the walker does the same).
+    walk_fails: bool,
     grabs: usize,
     walks: Vec<Vec<usize>>,
+    /// What was done to the desktop, in order: "raise 2", "grab".
+    events: Vec<String>,
+    /// How many of the windows in front are always on top: a window
+    /// brought forward goes behind them.
+    on_top: usize,
+    /// Windows won't bring a window forward.
+    refuses_raise: bool,
 }
 
 impl Fake {
@@ -194,17 +202,14 @@ impl Fake {
             },
             identity: Some(identity()),
         });
-        let mut walked = Snapshot::of_windows(seen.iter().map(|s| {
-            let (x, y, w, h) = s.window.rect;
-            Rect::new(x, y, w, h)
-        }));
-        let app = seen.len() - 1;
-        walked.add_tree(app, identity(), app_nodes(at.0, at.1));
         Fake {
             seen,
-            walked: Some(walked),
+            walk_fails: false,
             grabs: 0,
             walks: Vec::new(),
+            events: Vec::new(),
+            on_top: 0,
+            refuses_raise: false,
         }
     }
 }
@@ -237,20 +242,51 @@ impl Desktop for Fake {
         self.seen.clone()
     }
 
+    fn raise(&mut self, window: &DetectedWindow) -> bool {
+        self.events.push(format!("raise {}", window.handle));
+        let Some(i) = self
+            .seen
+            .iter()
+            .position(|s| s.window.handle == window.handle)
+        else {
+            return false;
+        };
+        if self.refuses_raise {
+            return false;
+        }
+        let raised = self.seen.remove(i);
+        self.seen.insert(self.on_top.min(self.seen.len()), raised);
+        true
+    }
+
     fn grab(&mut self) -> Result<CapturedScreen, String> {
         self.grabs += 1;
+        self.events.push("grab".into());
         Ok(desktop_pixels())
     }
 
+    /// The windows as given, in their order, with the app's elements in
+    /// the app's window.
     fn walk(
         &mut self,
         _region: Rect,
-        _windows: &[DetectedWindow],
+        windows: &[DetectedWindow],
         targets: &[usize],
     ) -> PendingSnapshot {
         self.walks.push(targets.to_vec());
         let (tx, pending) = PendingSnapshot::channel(Instant::now() + Duration::from_secs(5));
-        tx.send(self.walked.clone());
+        let mut walked = Snapshot::of_windows(windows.iter().map(|w| {
+            let (x, y, width, height) = w.rect;
+            Rect::new(x, y, width, height)
+        }));
+        let app = windows.iter().position(|w| w.pid == APP_PID);
+        if let (Some(app), false) = (app, self.walk_fails) {
+            let (x, y, _, _) = windows[app].rect;
+            walked.add_tree(app, identity(), app_nodes(x, y));
+            tx.send(Some(walked));
+        } else {
+            tx.send(None);
+        }
         pending
     }
 }
@@ -432,24 +468,55 @@ fn with_no_ocr_engine_the_image_is_left_for_a_person() {
 }
 
 #[test]
-fn a_window_of_another_program_over_the_region_leaves_it_for_a_person() {
-    let dir = scratch("window-over");
+fn a_window_of_another_program_over_the_region_goes_behind_the_apps_window_first() {
+    let dir = scratch("window-raised");
     let old = record(&dir, "x.png", vec![arrow_to(20.0, 20.0)]);
-    // A notification in front of the app's window, over the region.
+    // Another program's window in front of the app's, over the region: the
+    // one the person used since, or the one History left in front.
     let mut desktop = Fake::new((90, 20), &[(Rect::new(300, 100, 200, 80), 999)]);
     let report = reshoot(&dir, &mut desktop, blank);
     assert_eq!(
         report.outcomes,
-        vec![Outcome::NeedsPerson {
+        vec![Outcome::Retaken {
             image: "x.png".into(),
-            hold: Hold::WindowOver
+            followed: 1,
+            marks: 1
         }]
     );
+    assert_ne!(std::fs::read(dir.join("x.png")).unwrap(), old);
+    // The app's window came forward once, before the screen was grabbed,
+    // and it was walked where it is now: first.
+    assert_eq!(desktop.events, vec!["raise 2", "grab"]);
+    assert_eq!(desktop.walks, vec![vec![0]]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_window_of_another_program_still_over_the_region_leaves_it_for_a_person() {
+    let dir = scratch("window-over");
+    let old = record(&dir, "x.png", vec![arrow_to(20.0, 20.0)]);
+    let held = vec![Outcome::NeedsPerson {
+        image: "x.png".into(),
+        hold: Hold::WindowOver,
+    }];
+    // A notification, always on top: the app's window comes forward but
+    // stays behind it.
+    let mut desktop = Fake::new((90, 20), &[(Rect::new(300, 100, 200, 80), 999)]);
+    desktop.on_top = 1;
+    let report = reshoot(&dir, &mut desktop, blank);
+    assert_eq!(report.outcomes, held);
+    assert_eq!(desktop.events, vec!["raise 2", "grab"]);
+    // Windows won't bring the app's window forward.
+    let mut desktop = Fake::new((90, 20), &[(Rect::new(300, 100, 200, 80), 999)]);
+    desktop.refuses_raise = true;
+    let report = reshoot(&dir, &mut desktop, blank);
+    assert_eq!(report.outcomes, held);
     assert_eq!(std::fs::read(dir.join("x.png")).unwrap(), old);
-    // Clear of the region, it doesn't count.
+    // Clear of the region, it doesn't count, and nothing is brought forward.
     let mut desktop = Fake::new((90, 20), &[(Rect::new(1500, 900, 200, 80), 999)]);
     let report = reshoot(&dir, &mut desktop, blank);
     assert!(matches!(report.outcomes[0], Outcome::Retaken { .. }));
+    assert_eq!(desktop.events, vec!["grab"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -462,8 +529,7 @@ fn marks_whose_elements_arent_found_are_listed_and_nothing_is_written() {
         vec![text_at(150.0, 150.0), arrow_to(20.0, 20.0)],
     );
     let mut desktop = Fake::new((90, 20), &[]);
-    // The walk found nothing (the stand-in for the walker does the same).
-    desktop.walked = None;
+    desktop.walk_fails = true;
     let report = reshoot(&dir, &mut desktop, blank);
     assert_eq!(
         report.outcomes,
