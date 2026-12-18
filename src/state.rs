@@ -18,6 +18,23 @@ use crate::tools::text::TextTool;
 use crate::tools::{Annotation, AnnotationTool, ResizeHandle, ShapeStyle, ToolKind, UndoAction};
 use crate::window_detect::DetectedWindow;
 
+/// How the event loop waits once `about_to_wait` is done: until `wake`,
+/// or until something happens. Once it is exiting it doesn't wait: winit
+/// leaves the loop only after its next wait, and Quit from the tray and the
+/// restart after an update ask to exit from `about_to_wait`, just before
+/// that wait. On a quiet desktop nothing may end it for minutes, and an
+/// update's new copy gives up waiting for the old one after 20 seconds.
+pub fn control_flow(
+    exiting: bool,
+    wake: Option<std::time::Instant>,
+) -> winit::event_loop::ControlFlow {
+    match wake {
+        _ if exiting => winit::event_loop::ControlFlow::Poll,
+        Some(t) => winit::event_loop::ControlFlow::WaitUntil(t),
+        None => winit::event_loop::ControlFlow::Wait,
+    }
+}
+
 pub enum AppState {
     Idle,
     Capturing(Box<OverlayState>),

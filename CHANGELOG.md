@@ -10,6 +10,7 @@ Changes to Screen Mark for Windows and Linux.
 - A scrolling capture's first frame could show the capture overlay's selection outline around the top of the image on a busy PC: Windows was still fading the overlay out when that frame was taken. The overlay is now kept out of screen grabs as it closes.
 - The frame and controls of a scrolling capture are kept out of screen grabs on Windows 10 version 2004 and later, so they can't end up in the image even where Windows puts one over the area. Screen sharing and other screenshot tools don't show them either.
 - Retake with marks and `screen-mark reshoot` bring the capture's window to the front before grabbing when another program's window covers the capture. Before, the picture showed whatever was in front, often the window that was behind History, with the marks drawn over it. `reshoot` still leaves an image for a person when a window stays over it, such as one that is always on top.
+- *Quit* in the tray menu could leave Screen Mark running for minutes, its tray icon and hotkeys still there, until something else happened on the desktop; starting it again in that time said it was already running. It now exits at once, and so does the old version when an update restarts Screen Mark.
 
 ## [3.0.0] - 2026-12-18
 
