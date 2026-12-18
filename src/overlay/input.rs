@@ -230,7 +230,7 @@ impl OverlayState {
         if let Some(action) = action {
             let output = matches!(
                 action,
-                KeyId::Copy | KeyId::Save | KeyId::Pin | KeyId::Upload | KeyId::Send
+                KeyId::Copy | KeyId::Save | KeyId::Pin | KeyId::Ocr | KeyId::Upload | KeyId::Send
             );
             if output && !fresh {
                 return Outcome::Nothing;

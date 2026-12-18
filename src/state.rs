@@ -24,6 +24,27 @@ pub enum AppState {
     /// A scrolling capture runs: the overlay is closed, and the frame and
     /// its controls are up (see `scroll_frame`).
     Scrolling(Box<crate::scroll_frame::Running>),
+    /// Retake with marks is finding a History capture's windows and
+    /// elements on the screen again, off the UI thread (see `retake`).
+    Retaking(Retaking),
+}
+
+impl AppState {
+    /// A scrolling capture runs, or a retake waits for its walk: no other
+    /// capture starts until it is done or cancelled from the tray.
+    pub fn busy(&self) -> bool {
+        matches!(self, AppState::Scrolling(_) | AppState::Retaking(_))
+    }
+}
+
+/// A retake on its way (`AppState::Retaking`).
+#[derive(Debug, Clone)]
+pub struct Retaking {
+    /// Which retake this is, so what a cancelled one finds is dropped.
+    pub id: u64,
+    /// Set by the tray's Cancel retake; the worker stops before the grab
+    /// when it can.
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// What is moving the image about in the editor: the left button with
