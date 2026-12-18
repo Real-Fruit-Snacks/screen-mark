@@ -211,9 +211,11 @@ impl Editable {
     ///   the image for good;
     /// * the recorded UI elements are cut to the image, and those it cuts
     ///   through keep no name; a capture with a Redact box keeps none of
-    ///   them (an element's bounds give the width of the text it hides, and
-    ///   its window names the app), and one with a Pixelate box keeps no
-    ///   names (the name may be what it blurs).
+    ///   them and no window (an element's bounds give the width of the text
+    ///   it hides, and its window names the app), only where it was on the
+    ///   screen, so Retake with marks can take the same area again; one
+    ///   with a Pixelate box keeps no names (the name may be what it
+    ///   blurs).
     pub fn scrubbed(&self) -> Editable {
         let (kept, mut burned) = self.kept_and_burned();
         let boxes: Vec<(i64, i64, i64, i64)> = self
@@ -252,13 +254,20 @@ impl Editable {
         }
     }
 
-    /// What `scrubbed` keeps of the recorded UI elements.
+    /// What `scrubbed` keeps of the recorded UI elements. With a Redact box,
+    /// only where the image was on the virtual desktop: no window and no
+    /// element. Where on the screen it was gives nothing away.
     fn kept_anchors(&self) -> Option<crate::anchors::Snapshot> {
         let any = |f: fn(&Annotation) -> bool| self.annotations.iter().any(f);
+        let recorded = self.anchors.as_ref()?;
         if any(|a| matches!(a, Annotation::Redact { .. })) {
-            return None;
+            return Some(crate::anchors::Snapshot {
+                origin: recorded.origin,
+                windows: Vec::new(),
+                elements: Vec::new(),
+            });
         }
-        let kept = self.anchors.clone()?.within(self.width, self.height);
+        let kept = recorded.clone().within(self.width, self.height);
         Some(if any(|a| matches!(a, Annotation::Pixelate { .. })) {
             kept.without_names()
         } else {
