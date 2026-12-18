@@ -1308,6 +1308,10 @@ impl OverlayState {
         match fits {
             Ok(frame) => {
                 crate::covered_window::blend_into(&mut self.screenshot, &frame, (x, y));
+                // The picture is no longer what was on screen at the grab,
+                // which is what the UI elements were read from: a covered
+                // window's capture records none.
+                self.anchoring = None;
                 fetching.then
             }
             Err(why) => {
