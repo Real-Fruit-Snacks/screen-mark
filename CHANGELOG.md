@@ -2,6 +2,14 @@
 
 Changes to Screen Mark for Windows and Linux.
 
+## [3.0.1] - 2026-12-18
+
+### Fixed
+
+- Scrolling capture no longer stops at the first screen on text whose lines look alike apart from a number or a word, such as a log, a numbered list or code. Those frames were dropped as fitting in more than one place; the cells that differ now decide where a frame goes, and only rows that repeat exactly are still left out.
+- A scrolling capture's first frame could show the capture overlay's selection outline around the top of the image on a busy PC: Windows was still fading the overlay out when that frame was taken. The overlay is now kept out of screen grabs as it closes.
+- The frame and controls of a scrolling capture are kept out of screen grabs on Windows 10 version 2004 and later, so they can't end up in the image even where Windows puts one over the area. Screen sharing and other screenshot tools don't show them either.
+
 ## [3.0.0] - 2026-12-18
 
 3.0 reads a 2.5 config and History as they are. History entries made by 3.0 open in 2.5.x, which ignores what it doesn't know: marking one up again there drops the UI elements it recorded.
