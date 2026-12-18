@@ -248,6 +248,7 @@ fn image(w: u32, h: u32) -> Editable {
         pixels: grey(w, h, 30),
         width: w,
         height: h,
+        anchors: None,
         annotations: vec![Annotation::Arrow {
             start: Point::new(10.0, 10.0),
             end: Point::new(50.0, 30.0),

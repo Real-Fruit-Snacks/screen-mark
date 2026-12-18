@@ -190,6 +190,10 @@ pub struct Editable {
     pub width: u32,
     pub height: u32,
     pub annotations: Vec<Annotation>,
+    /// The UI elements recorded with the capture (see `anchors`), in its
+    /// pixels' coordinates; `None` when none were. History keeps the ones
+    /// its marks anchor to.
+    pub anchors: Option<crate::anchors::Snapshot>,
 }
 
 impl Editable {
@@ -204,7 +208,12 @@ impl Editable {
     ///   are drawn in, so nothing under a box shows once the box moves;
     /// * Redact boxes stay boxes, cut to the image, and Spotlights stay as
     ///   they are: a Spotlight holds nothing, and drawn in, it would dim
-    ///   the image for good.
+    ///   the image for good;
+    /// * the recorded UI elements are cut to the image, and those it cuts
+    ///   through keep no name; a capture with a Redact box keeps none of
+    ///   them (an element's bounds give the width of the text it hides, and
+    ///   its window names the app), and one with a Pixelate box keeps no
+    ///   names (the name may be what it blurs).
     pub fn scrubbed(&self) -> Editable {
         let (kept, mut burned) = self.kept_and_burned();
         let boxes: Vec<(i64, i64, i64, i64)> = self
@@ -239,7 +248,22 @@ impl Editable {
             width: self.width,
             height: self.height,
             annotations: kept,
+            anchors: self.kept_anchors(),
         }
+    }
+
+    /// What `scrubbed` keeps of the recorded UI elements.
+    fn kept_anchors(&self) -> Option<crate::anchors::Snapshot> {
+        let any = |f: fn(&Annotation) -> bool| self.annotations.iter().any(f);
+        if any(|a| matches!(a, Annotation::Redact { .. })) {
+            return None;
+        }
+        let kept = self.anchors.clone()?.within(self.width, self.height);
+        Some(if any(|a| matches!(a, Annotation::Pixelate { .. })) {
+            kept.without_names()
+        } else {
+            kept
+        })
     }
 
     /// The marks `scrubbed` keeps editable, and the ones it draws into the
@@ -318,8 +342,10 @@ impl Editable {
     }
 }
 
-/// The markup file as written: the clean capture as a base64 PNG, and the
-/// annotations.
+/// The markup file as written: the clean capture as a base64 PNG, the
+/// annotations, and the UI elements they anchor to. `anchors` is new in
+/// 3.0 and left out when there are none; 2.5.x reads the file and ignores
+/// it (it knows no other version than 1), so re-editing there drops them.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct MarkupFile {
     version: u32,
@@ -327,6 +353,8 @@ struct MarkupFile {
     height: u32,
     image: String,
     annotations: Vec<Annotation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    anchors: Option<crate::anchors::Anchors>,
 }
 
 /// Where the markup of the history capture `png` is kept.
@@ -336,8 +364,9 @@ pub fn markup_path(png: &Path) -> PathBuf {
 
 /// Keep the history capture `png` editable: write its clean image and
 /// annotations beside it, without what a Redact box hides or the crop cut
-/// away (`Editable::scrubbed`). With every mark drawn in, nothing is
-/// written: the saved picture is all there is.
+/// away (`Editable::scrubbed`), with the UI elements its marks anchor to,
+/// worked out again now (`anchors::Snapshot::anchored`). With every mark
+/// drawn in, nothing is written: the saved picture is all there is.
 pub fn write_markup(png: &Path, editable: &Editable) -> Result<(), String> {
     use base64::Engine;
     let editable = editable.scrubbed();
@@ -351,6 +380,10 @@ pub fn write_markup(png: &Path, editable: &Editable) -> Result<(), String> {
         height: editable.height,
         image: base64::engine::general_purpose::STANDARD.encode(image),
         annotations: editable.annotations.clone(),
+        anchors: editable
+            .anchors
+            .as_ref()
+            .map(|s| s.anchored(&editable.annotations, editable.width, editable.height)),
     };
     let json = serde_json::to_vec(&file).map_err(|e| e.to_string())?;
     std::fs::write(markup_path(png), json).map_err(|e| format!("Couldn't keep the markup: {e}"))
@@ -373,6 +406,7 @@ pub fn load_editable(png: &Path) -> Result<Editable, String> {
         width,
         height,
         annotations: Vec::new(),
+        anchors: None,
     })
 }
 
@@ -403,12 +437,47 @@ fn read_markup(png: &Path) -> Result<Option<Editable>, String> {
         width,
         height,
         annotations: file.annotations,
+        anchors: file.anchors.map(|a| a.snapshot),
     }))
 }
 
 /// Whether a history capture can be edited with its annotations.
 pub fn has_markup(png: &Path) -> bool {
     markup_path(png).is_file()
+}
+
+/// What keeps a History entry editable, while the UI elements recorded
+/// with its capture may still be on their way (see `anchors`).
+#[derive(Debug)]
+pub struct Markup {
+    pub editable: Editable,
+    /// The capture's walk, and where the image's top left corner was on
+    /// the virtual desktop.
+    pub walk: Option<(crate::anchors::PendingSnapshot, (i32, i32))>,
+}
+
+impl Markup {
+    /// Markup with nothing to wait for.
+    pub fn new(editable: Editable) -> Self {
+        Self {
+            editable,
+            walk: None,
+        }
+    }
+
+    /// The editable, with what the walk found moved to the image and cut
+    /// to it. A walk still running is waited for until its time limit
+    /// (`anchors::WALK_LIMIT` from the grab); one that misses it leaves the
+    /// capture without anchors. Never on the UI thread.
+    pub fn finish(self) -> Editable {
+        let mut editable = self.editable;
+        if let Some((pending, (x, y))) = self.walk {
+            editable.anchors = pending
+                .wait()
+                .map(|s| s.relative_to(x, y).within(editable.width, editable.height));
+        }
+        editable
+    }
 }
 
 fn prune_history(dir: &std::path::Path) {

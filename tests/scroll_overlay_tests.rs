@@ -192,6 +192,7 @@ fn an_image_being_marked_up_has_no_scrolling_capture() {
         width: 300,
         height: 200,
         annotations: Vec::new(),
+        anchors: None,
     };
     let o = screen_mark::editor::open(image, 1920, 1080, (90, 90, 90), &Config::default());
     assert!(!o.visible_buttons.contains(&scroll_button()));

@@ -101,6 +101,7 @@ fn marked_request(w: u32, h: u32) -> Request {
         height: h,
         // The box first: an arrow drawn before it and under it would be drawn
         // into the picture and left out of the list.
+        anchors: None,
         annotations: vec![redact(10.0, 10.0, 8.0, 6.0), arrow()],
     };
     let crop = Crop {
@@ -287,14 +288,13 @@ fn the_save_folder_on_finish_signs_when_asked() {
     let (w, h) = (30, 20);
     let pixels = opaque(8, w, h);
     let request = Request::whole(Source::Screen, w, h);
-    let spec = screen_mark::actions::finish_capture(
+    let (spec, _) = screen_mark::actions::finish_capture(
         &pixels,
         w,
         h,
         Some(&dir),
         false,
         false,
-        None,
         Some(&request),
     );
     assert_eq!(spec.title, "Saved");

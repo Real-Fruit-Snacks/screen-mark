@@ -254,6 +254,7 @@ fn nothing_under_the_box_shows_in_the_editor_at_any_zoom() {
             pixels: pixels.to_vec(),
             width: W,
             height: H,
+            anchors: None,
             annotations: vec![redact(20.0, 12.0, 24.0, 18.0)],
         };
         let mut o = screen_mark::editor::open(image, 200, 150, (90, 90, 90), &Config::default());

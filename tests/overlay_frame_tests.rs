@@ -759,6 +759,7 @@ fn editing(iw: u32, ih: u32, config: &Config) -> OverlayState {
         pixels: shot.pixels,
         width: iw,
         height: ih,
+        anchors: None,
         annotations: Vec::new(),
     };
     screen_mark::editor::open(image, W, H, (90, 90, 90), config)

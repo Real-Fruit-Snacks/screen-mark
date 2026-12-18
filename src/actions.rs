@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 
 use crate::toast::{make_thumb, Click, Kind, Spec, CLICK_HINT};
 
-/// Save and/or copy `pixels` (RGBA8, `w`x`h`) and describe the result.
+/// Save and/or copy `pixels` (RGBA8, `w`x`h`) and describe the result,
+/// with the History entry kept, if History is on: its markup is written
+/// after the popup is on its way (`keep_markup`), since it may wait for the
+/// capture's UI elements.
 ///
 /// * `save_to`: folder to write a uniquely named PNG into, if any.
 /// * `copy`: put the image on the clipboard.
 /// * `history`: also keep it in the recent-captures history.
-/// * `markup`: what keeps that history entry editable (see
-///   `history::Editable`), when it has annotations.
 /// * `sign`: sign the saved file (see `signing`). The clipboard drops
 ///   it; History keeps the saved file as it is.
 ///
@@ -25,9 +26,8 @@ pub fn finish_capture(
     save_to: Option<&Path>,
     copy: bool,
     history: bool,
-    markup: Option<&crate::history::Editable>,
     sign: Option<&crate::signing::Request>,
-) -> Spec {
+) -> (Spec, Option<Result<PathBuf, String>>) {
     let mut signed = crate::signing::Signed::NotAsked;
     let saved: Option<Result<PathBuf, String>> = save_to.map(|dir| {
         crate::export::save_capture(pixels, w, h, dir, sign).map(|(path, s)| {
@@ -37,15 +37,12 @@ pub fn finish_capture(
     });
     let copied: Option<Result<(), String>> =
         copy.then(|| crate::export::copy_to_clipboard(pixels, w, h));
-    if history {
-        let kept = match &saved {
-            Some(Ok(p)) => crate::history::save_to_history_from_file(p, pixels, w, h),
-            _ => crate::history::save_to_history(pixels, w, h),
-        };
-        keep_markup(kept, markup);
-    }
+    let kept = history.then(|| match &saved {
+        Some(Ok(p)) => crate::history::save_to_history_from_file(p, pixels, w, h),
+        _ => crate::history::save_to_history(pixels, w, h),
+    });
     let spec = describe(saved, copied, w, h).thumb(make_thumb(pixels, w, h, 192, 120));
-    note_signature(spec, &signed)
+    (note_signature(spec, &signed), kept)
 }
 
 /// A save's popup, saying so when a signature was asked for and the file
@@ -73,13 +70,17 @@ pub fn note_signature(spec: Spec, signed: &crate::signing::Signed) -> Spec {
 /// (with `markup`), and the message says so; otherwise PNG is offered
 /// again, until the user saves or cancels.
 ///
+/// The markup is written before the popup here, unlike `finish_capture`:
+/// by the time the user has picked a file, the capture's UI elements have
+/// long been read, so `keep_markup` doesn't wait.
+///
 /// With `sign`, the file is signed as `export::write_image` says.
 pub fn save_as(
     pixels: &[u8],
     w: u32,
     h: u32,
     history: bool,
-    markup: Option<&crate::history::Editable>,
+    markup: Option<crate::history::Markup>,
     sign: Option<&crate::signing::Request>,
     mut ask: impl FnMut(Option<&Path>) -> Option<PathBuf>,
 ) -> Option<Spec> {
@@ -117,10 +118,13 @@ pub fn save_as(
 }
 
 /// Keep a history entry editable, if it was saved and has annotations.
-pub fn keep_markup(kept: Result<PathBuf, String>, markup: Option<&crate::history::Editable>) {
+/// Waits for the capture's UI elements when they are still being read, up
+/// to their time limit (see `history::Markup::finish`): never on the UI
+/// thread.
+pub fn keep_markup(kept: Result<PathBuf, String>, markup: Option<crate::history::Markup>) {
     match (kept, markup) {
         (Ok(png), Some(m)) => {
-            if let Err(e) = crate::history::write_markup(&png, m) {
+            if let Err(e) = crate::history::write_markup(&png, &m.finish()) {
                 tracing::warn!("{e}");
             }
         }

@@ -107,6 +107,7 @@ fn editable(pixels: Vec<u8>, annotations: Vec<Annotation>) -> Editable {
         pixels,
         width: W,
         height: H,
+        anchors: None,
         annotations,
     }
 }
@@ -404,6 +405,7 @@ fn large_image(secret: u32) -> OverlayState {
         pixels: with_secret(&noise(30, w, h), &noise(secret, w, h), w, hidden),
         width: w,
         height: h,
+        anchors: None,
         annotations: vec![
             text(3010.0, 1810.0, "hunter2"),
             redact(3000.0, 1800.0, 300.0, 100.0),
@@ -509,4 +511,98 @@ fn saved_files_their_history_copies_and_pins_keep_nothing_under_a_redact_box() {
     for d in [home, dir_a, dir_b] {
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+/// A recorded snapshot of the 80 x 60 capture: an edit box named `name`
+/// at (20, 10) 40 x 20, in a window filling the capture.
+fn snapshot_naming(name: &str) -> screen_mark::anchors::Snapshot {
+    use screen_mark::anchors::{Node, Private, Rect, Snapshot, WindowIdentity};
+    let mut s = Snapshot::of_windows([Rect::new(0, 0, W as i32, H as i32)]);
+    let node = |parent, control_type, bounds: Rect| Node {
+        parent,
+        control_type,
+        bounds,
+        offscreen: false,
+        name: None,
+        automation_id: None,
+    };
+    let mut field = node(Some(0), 50004, Rect::new(20, 10, 40, 20));
+    field.name = Some(Private::new(name));
+    field.automation_id = Some(Private::new(name));
+    s.add_tree(
+        0,
+        WindowIdentity {
+            process: "planted-app.exe".into(),
+            class: "PlantedClass".into(),
+            dpi: 96,
+        },
+        vec![
+            node(None, 50032, Rect::new(0, 0, W as i32, H as i32)),
+            field,
+        ],
+    );
+    s
+}
+
+/// Every file History writes for `e`, the picture and the markup, as
+/// bytes.
+fn history_files(dir: &std::path::Path, e: &Editable) -> Vec<Vec<u8>> {
+    let png = dir.join("capture.png");
+    let flat =
+        screen_mark::export::flatten_annotations(&e.pixels, e.width, e.height, &e.annotations);
+    std::fs::write(
+        &png,
+        screen_mark::export::encode_png(&flat, e.width, e.height).unwrap(),
+    )
+    .unwrap();
+    write_markup(&png, e).unwrap();
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|f| std::fs::read(f.path()).unwrap())
+        .collect()
+}
+
+#[test]
+fn an_element_name_under_a_redact_box_is_in_no_file_history_writes() {
+    let dir = scratch("element-redact");
+    let mut e = editable(
+        noise(41, W, H),
+        vec![
+            rectangle(18.0, 8.0, 44.0, 24.0),
+            redact(20.0, 10.0, 40.0, 20.0),
+            arrow((70.0, 50.0), (50.0, 15.0)),
+        ],
+    );
+    e.anchors = Some(snapshot_naming("hunter2"));
+    let files = history_files(&dir, &e);
+    assert_eq!(files.len(), 2, "the picture and its markup");
+    for file in &files {
+        for planted in ["hunter2", "planted-app.exe", "PlantedClass"] {
+            assert!(!contains(file, planted), "{planted}");
+        }
+    }
+}
+
+#[test]
+fn an_element_name_under_a_pixelate_box_is_in_no_file_history_writes() {
+    let dir = scratch("element-pixelate");
+    let mut e = editable(
+        noise(42, W, H),
+        vec![
+            rectangle(18.0, 8.0, 44.0, 24.0),
+            pixelate(20.0, 10.0, 40.0, 20.0),
+        ],
+    );
+    e.anchors = Some(snapshot_naming("hunter2"));
+    let files = history_files(&dir, &e);
+    assert_eq!(files.len(), 2, "the picture and its markup");
+    for file in &files {
+        assert!(!contains(file, "hunter2"));
+    }
+    // The element is kept, by its type and place.
+    let back = load_editable(&dir.join("capture.png")).unwrap();
+    let kept = back.anchors.expect("anchored without its name");
+    assert_eq!(kept.elements.len(), 1);
+    assert_eq!(kept.elements[0].control_type, 50004);
 }

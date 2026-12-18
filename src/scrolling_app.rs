@@ -367,6 +367,7 @@ impl App {
                             width: image.width,
                             height: image.height,
                             annotations: Vec::new(),
+                            anchors: None,
                         };
                         self.open_editor(event_loop, editable, None);
                         if let AppState::Capturing(overlay) = &mut self.state {

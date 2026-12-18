@@ -790,16 +790,19 @@ impl App {
             )
         });
         self.spawn_job(monitor, move || {
-            Some(screen_mark::actions::finish_capture(
+            let (spec, kept) = screen_mark::actions::finish_capture(
                 &shot.pixels,
                 shot.width,
                 shot.height,
                 Some(&folder),
                 true,
                 history,
-                None,
                 sign.as_ref(),
-            ))
+            );
+            if let Some(Err(e)) = kept {
+                tracing::warn!("Couldn't add the capture to History: {e}");
+            }
+            Some(spec)
         });
     }
 
@@ -1092,15 +1095,65 @@ impl App {
     }
 
     /// The selection, finished: flattened pixels, their size, and what
-    /// keeps the History entry editable.
+    /// keeps the History entry editable, with the capture's walk for UI
+    /// elements handed over to it (see `anchors`). The overlay is closing.
     fn take_selection(
-        &self,
-    ) -> Option<(Vec<u8>, u32, u32, Option<screen_mark::history::Editable>)> {
-        let AppState::Capturing(ref overlay) = self.state else {
+        &mut self,
+    ) -> Option<(Vec<u8>, u32, u32, Option<screen_mark::history::Markup>)> {
+        let AppState::Capturing(ref mut overlay) = self.state else {
             return None;
         };
         let (pixels, w, h) = overlay.flattened_selection()?;
-        Some((pixels, w, h, overlay.editable_selection()))
+        Some((pixels, w, h, overlay.take_markup()))
+    }
+
+    /// Write the markup of the History entry `kept` as a job of its own:
+    /// it may wait for the capture's UI elements, and `screen-mark capture`
+    /// waits for it before it quits.
+    fn keep_markup_later(
+        &mut self,
+        kept: Result<std::path::PathBuf, String>,
+        markup: Option<screen_mark::history::Markup>,
+    ) {
+        match markup {
+            Some(markup) => self.spawn_job(None, move || {
+                screen_mark::actions::keep_markup(kept, Some(markup));
+                None
+            }),
+            None => screen_mark::actions::keep_markup(kept, None),
+        }
+    }
+
+    /// Run `job`, which keeps the capture in History among the rest; show
+    /// its popup; then write the History entry's markup, which may wait for
+    /// the capture's UI elements. One thread, two jobs: the popup never
+    /// waits for the markup, and `screen-mark capture` waits for both.
+    fn spawn_with_markup(
+        &mut self,
+        markup: Option<screen_mark::history::Markup>,
+        job: impl FnOnce() -> (Option<Spec>, Option<Result<std::path::PathBuf, String>>)
+            + Send
+            + 'static,
+    ) {
+        let tx = self.jobs_tx.clone();
+        let wake = self.waker();
+        self.jobs_pending += 1 + usize::from(markup.is_some());
+        std::thread::spawn(move || {
+            let (spec, kept) = job();
+            let _ = tx.send((spec, None));
+            wake();
+            if let Some(markup) = markup {
+                match kept {
+                    Some(kept) => screen_mark::actions::keep_markup(kept, Some(markup)),
+                    // History is off, or a cancelled dialog: nothing to keep.
+                    None => drop(markup),
+                }
+                let _ = tx.send((None, None));
+                wake();
+            } else if let Some(Err(e)) = kept {
+                tracing::warn!("Couldn't add the capture to History: {e}");
+            }
+        });
     }
 
     /// Hand the capture to the `[send] command`.
@@ -1118,10 +1171,8 @@ impl App {
         };
         self.remember_region();
         if self.config.general.history_enabled {
-            screen_mark::actions::keep_markup(
-                screen_mark::history::save_to_history(&pixels, w, h),
-                markup.as_ref(),
-            );
+            let kept = screen_mark::history::save_to_history(&pixels, w, h);
+            self.keep_markup_later(kept, markup);
         }
         let name = screen_mark::send::name(&self.config.send);
         self.close_overlay();
@@ -1355,19 +1406,19 @@ impl App {
                 .then(|| self.config.save_folder());
             let sign = save_to
                 .as_ref()
-                .and_then(|_| self.sign_request(markup.as_ref()));
+                .and_then(|_| self.sign_request(markup.as_ref().map(|m| &m.editable)));
             self.close_overlay();
-            self.spawn_job(None, move || {
-                Some(screen_mark::actions::finish_capture(
+            self.spawn_with_markup(markup, move || {
+                let (spec, kept) = screen_mark::actions::finish_capture(
                     &pixels,
                     w,
                     h,
                     save_to.as_deref(),
                     true,
                     history,
-                    markup.as_ref(),
                     sign.as_ref(),
-                ))
+                );
+                (Some(spec), kept)
             });
         }
     }
@@ -1384,35 +1435,29 @@ impl App {
         let history = self.config.general.history_enabled;
         let ask = self.config.ask_where_to_save();
         let folder = self.config.save_folder();
-        let sign = self.sign_request(markup.as_ref());
+        let sign = self.sign_request(markup.as_ref().map(|m| &m.editable));
         self.close_overlay();
         if !ask {
-            self.spawn_job(None, move || {
-                Some(screen_mark::actions::finish_capture(
+            self.spawn_with_markup(markup, move || {
+                let (spec, kept) = screen_mark::actions::finish_capture(
                     &pixels,
                     w,
                     h,
                     Some(&folder),
                     false,
                     history,
-                    markup.as_ref(),
                     sign.as_ref(),
-                ))
+                );
+                (Some(spec), kept)
             });
             return;
         }
         // The dialog waits on the worker thread. A write that fails keeps
         // the capture in History, or offers PNG again (`actions::save_as`).
         self.spawn_job(None, move || {
-            screen_mark::actions::save_as(
-                &pixels,
-                w,
-                h,
-                history,
-                markup.as_ref(),
-                sign.as_ref(),
-                |failed| export::ask_where_to_save(w, h, suggested.as_deref(), failed),
-            )
+            screen_mark::actions::save_as(&pixels, w, h, history, markup, sign.as_ref(), |failed| {
+                export::ask_where_to_save(w, h, suggested.as_deref(), failed)
+            })
         });
     }
 
@@ -1517,10 +1562,8 @@ impl App {
         if let Some((pixels, w, h, markup)) = self.take_selection() {
             self.remember_region();
             if self.config.general.history_enabled {
-                screen_mark::actions::keep_markup(
-                    screen_mark::history::save_to_history(&pixels, w, h),
-                    markup.as_ref(),
-                );
+                let kept = screen_mark::history::save_to_history(&pixels, w, h);
+                self.keep_markup_later(kept, markup);
             }
 
             // Close overlay immediately; PNG encoding and the upload both run
@@ -1601,13 +1644,11 @@ impl App {
     fn do_pin(&mut self, event_loop: &ActiveEventLoop) {
         self.remember_region();
         let markup = self.take_selection().and_then(|(_, _, _, m)| m);
+        let mut kept = None;
         if let AppState::Capturing(ref overlay) = self.state {
             if let Some((pixels, w, h)) = overlay.flattened_selection() {
                 if self.config.general.history_enabled {
-                    screen_mark::actions::keep_markup(
-                        screen_mark::history::save_to_history(&pixels, w, h),
-                        markup.as_ref(),
-                    );
+                    kept = Some(screen_mark::history::save_to_history(&pixels, w, h));
                 }
 
                 // Position the pin where the selection is on screen (see
@@ -1622,6 +1663,11 @@ impl App {
             }
         }
         self.close_overlay();
+        // Its markup may wait for the capture's UI elements: a job of its
+        // own, never on the UI thread.
+        if let Some(kept) = kept {
+            self.keep_markup_later(kept, markup);
+        }
     }
 
     fn process_tray_events(&mut self, event_loop: &ActiveEventLoop) {

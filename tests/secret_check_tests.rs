@@ -1004,6 +1004,7 @@ fn marking_up_a_large_image_the_outline_follows_the_zoom() {
         pixels: vec![230; (iw * ih * 4) as usize],
         width: iw,
         height: ih,
+        anchors: None,
         annotations: Vec::new(),
     };
     let mut o = screen_mark::editor::open(image, 1000, 700, (20, 20, 24), &Config::default());

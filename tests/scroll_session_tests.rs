@@ -1045,6 +1045,7 @@ fn a_redact_box_on_a_stitched_capture_keeps_the_secret_out_of_what_is_written() 
             width: image.width,
             height: image.height,
             annotations: Vec::new(),
+            anchors: None,
         };
         let mut o = screen_mark::editor::open(e, 1920, 1080, (90, 90, 90), &Config::default());
         o.annotations = vec![
