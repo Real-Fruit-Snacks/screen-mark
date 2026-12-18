@@ -3075,6 +3075,37 @@ fn run_cli_edit(file: Option<std::path::PathBuf>) {
     std::process::exit(code);
 }
 
+/// `screen-mark reshoot FOLDER [--ci]`: take every recorded capture in
+/// `folder` again and write it over its image, or list why not (see
+/// `reshoot`). The exit codes are `reshoot::EXIT_*`.
+fn run_cli_reshoot(folder: &std::path::Path, ci: bool) {
+    use screen_mark::reshoot;
+    if let Some(why) = screen_mark::retake::unavailable() {
+        eprintln!("[x] {why}.");
+        std::process::exit(reshoot::EXIT_FAILED);
+    }
+    if let Err(why) = reshoot::interactive_desktop() {
+        eprintln!("[x] {why}.");
+        std::process::exit(reshoot::EXIT_NO_DESKTOP);
+    }
+    let mut desktop = screen_mark::retake::System;
+    let mut recognize = screen_mark::ocr::recognize;
+    let report = match reshoot::run(folder, &mut desktop, &mut recognize) {
+        Ok(report) => report,
+        Err(why) => {
+            eprintln!("[x] {why}.");
+            std::process::exit(reshoot::EXIT_FAILED);
+        }
+    };
+    for line in report.lines() {
+        println!("{line}");
+    }
+    let code = report.exit_code(ci);
+    if code != reshoot::EXIT_OK {
+        std::process::exit(code);
+    }
+}
+
 /// `screen-mark verify [FILE] [--trust FP] [--untrust FP]`: say whether a
 /// saved capture is signed, and by which key; mark keys as known or forget
 /// them. Exit codes are in `signing::report`; 1 when nothing could be read.
@@ -3263,6 +3294,7 @@ fn main() {
             }
         }
         Some(Commands::Edit { file }) => run_cli_edit(file),
+        Some(Commands::Reshoot { folder, ci }) => run_cli_reshoot(&folder, ci),
         Some(Commands::Verify {
             file,
             trust,

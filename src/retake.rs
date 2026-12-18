@@ -781,3 +781,272 @@ impl Recording {
         Recording::from_json(&bytes)
     }
 }
+
+// ───────────── taking it again on the screen as it is ─────────────
+
+/// A window on screen now, and what finds it again: its program's file
+/// name, class and DPI (`identify`), or `None` for one that can't be told
+/// (Screen Mark's own, or a process it may not look into).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub window: crate::window_detect::DetectedWindow,
+    pub identity: Option<crate::anchors::WindowIdentity>,
+}
+
+/// The screen a retake reads. `System` is the real one; tests make up
+/// their own.
+pub trait Desktop {
+    /// The part of the virtual desktop the screens cover.
+    fn area(&mut self) -> Rect;
+    /// The windows on screen now, front to back.
+    fn windows(&mut self) -> Vec<Seen>;
+    /// A picture of the whole virtual desktop, now.
+    fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String>;
+    /// Read the UI elements of `windows[t]` for each `t` in `targets` (see
+    /// `fresh_walk`), started at once after `grab`.
+    fn walk(
+        &mut self,
+        region: Rect,
+        windows: &[crate::window_detect::DetectedWindow],
+        targets: &[usize],
+    ) -> crate::anchors::PendingSnapshot;
+}
+
+/// The seam between Retake with marks and the UI Automation walker: a
+/// fresh walk of the windows `targets` (indices into `windows`, the windows
+/// on screen front to back), for a retake of the region `region` (virtual
+/// desktop pixels) grabbed just now.
+///
+/// What it sends, if anything, is a snapshot in virtual-desktop pixels
+/// with one window for each of `windows`, in the same order (as
+/// `anchors::Snapshot::of_windows` makes it), and the elements of the
+/// walked ones (`anchors::Snapshot::add_tree`). Its deadline is the walk's
+/// time limit (`anchors::WALK_LIMIT` from the grab).
+///
+/// Until the walker is wired in, this stand-in finds no snapshot: a
+/// retake places the region by its window and every anchored mark is
+/// listed as not found.
+pub fn fresh_walk(
+    _region: Rect,
+    _windows: &[crate::window_detect::DetectedWindow],
+    _targets: &[usize],
+) -> crate::anchors::PendingSnapshot {
+    let (tx, pending) = crate::anchors::PendingSnapshot::channel(
+        std::time::Instant::now() + crate::anchors::WALK_LIMIT,
+    );
+    tx.send(None);
+    pending
+}
+
+/// A capture taken again: the picture of the whole desktop, where the
+/// region and marks go on it, what the walk found, and the windows on
+/// screen at the grab, front to back.
+#[derive(Debug)]
+pub struct Taken {
+    pub screen: crate::capture::CapturedScreen,
+    pub placement: Placement,
+    pub fresh: Snapshot,
+    pub windows: Vec<Seen>,
+}
+
+/// Why a capture wasn't taken again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Untaken {
+    /// Its window can't be found, or it would be off the screens.
+    Refused(Refusal),
+    /// The screen couldn't be read.
+    Failed(String),
+}
+
+impl Untaken {
+    pub fn describe(&self) -> String {
+        match self {
+            Untaken::Refused(r) => r.describe(),
+            Untaken::Failed(why) => format!("the screen couldn't be read: {why}"),
+        }
+    }
+}
+
+fn rect_of((x, y, w, h): crate::window_detect::WinRect) -> Rect {
+    Rect::new(x, y, w, h)
+}
+
+/// The windows on screen as a snapshot with nothing walked: their frames,
+/// and identities where known.
+pub fn known_windows(seen: &[Seen]) -> Snapshot {
+    Snapshot {
+        origin: (0, 0),
+        windows: seen
+            .iter()
+            .map(|s| crate::anchors::Window {
+                frame: rect_of(s.window.rect),
+                identity: s.identity.clone(),
+            })
+            .collect(),
+        elements: Vec::new(),
+    }
+}
+
+/// Take the capture `recording` holds again on `desktop`: find its windows
+/// among those on screen now, grab, walk them, and place the region and
+/// the marks (see `place`). The windows are found before the grab, so the
+/// walk starts as soon as the picture is taken; the snapshot is waited for
+/// up to its deadline.
+pub fn take(recording: &Recording, desktop: &mut dyn Desktop) -> Result<Taken, Untaken> {
+    let seen = desktop.windows();
+    let known = known_windows(&seen);
+    let first = recording
+        .place(&known, desktop.area())
+        .map_err(Untaken::Refused)?;
+    let mut targets: Vec<usize> = first.windows.iter().flatten().copied().collect();
+    targets.sort_unstable();
+    targets.dedup();
+    let screen = desktop.grab().map_err(Untaken::Failed)?;
+    let detected: Vec<crate::window_detect::DetectedWindow> =
+        seen.iter().map(|s| s.window).collect();
+    let walked = desktop.walk(first.region, &detected, &targets).wait();
+    let mut fresh = known;
+    if let Some(walked) = walked {
+        let (ox, oy) = walked.origin;
+        let walked = walked.relative_to(-ox, -oy);
+        if walked.windows.len() == fresh.windows.len() {
+            fresh.elements = walked.elements;
+        } else {
+            tracing::warn!("A walk for a retake didn't match the windows on screen; not used");
+        }
+    }
+    let grabbed = Rect::new(
+        screen.x_offset,
+        screen.y_offset,
+        screen.width as i32,
+        screen.height as i32,
+    );
+    let placement = recording.place(&fresh, grabbed).map_err(Untaken::Refused)?;
+    Ok(Taken {
+        screen,
+        placement,
+        fresh,
+        windows: seen,
+    })
+}
+
+/// The screen as it is: Windows' windows, its screen capture, and the UI
+/// Automation walker (`fresh_walk`).
+pub struct System;
+
+impl Desktop for System {
+    fn area(&mut self) -> Rect {
+        let monitors = crate::display::monitors();
+        let left = monitors.iter().map(|m| m.area.x).min().unwrap_or(0);
+        let top = monitors.iter().map(|m| m.area.y).min().unwrap_or(0);
+        let right = monitors
+            .iter()
+            .map(|m| m.area.x.saturating_add(m.area.w as i32))
+            .max()
+            .unwrap_or(0);
+        let bottom = monitors
+            .iter()
+            .map(|m| m.area.y.saturating_add(m.area.h as i32))
+            .max()
+            .unwrap_or(0);
+        Rect::from_edges(left, top, right, bottom)
+    }
+
+    fn windows(&mut self) -> Vec<Seen> {
+        crate::window_detect::enumerate_windows()
+            .into_iter()
+            .map(|window| Seen {
+                identity: identify(&window),
+                window,
+            })
+            .collect()
+    }
+
+    fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String> {
+        crate::capture::create_capturer()
+            .map_err(|e| e.to_string())
+            .and_then(|c| c.capture_all_screens().map_err(|e| e.to_string()))
+            .and_then(|s| s.into_iter().next().ok_or_else(|| "no screen".to_string()))
+    }
+
+    fn walk(
+        &mut self,
+        region: Rect,
+        windows: &[crate::window_detect::DetectedWindow],
+        targets: &[usize],
+    ) -> crate::anchors::PendingSnapshot {
+        fresh_walk(region, windows, targets)
+    }
+}
+
+/// What finds a window again: its program's file name, its class and its
+/// DPI, never its title. `None` for Screen Mark's own windows and for a
+/// process that can't be looked into.
+#[cfg(target_os = "windows")]
+pub fn identify(
+    window: &crate::window_detect::DetectedWindow,
+) -> Option<crate::anchors::WindowIdentity> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{CloseHandle, HWND};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    if window.handle == 0 || window.is_own() {
+        return None;
+    }
+    let hwnd = HWND(window.handle as *mut std::ffi::c_void);
+    let mut class = [0u16; 256];
+    // SAFETY: the buffer is ours and its length is passed with it.
+    let len = unsafe { GetClassNameW(hwnd, &mut class) };
+    if len <= 0 {
+        return None;
+    }
+    let class = String::from_utf16_lossy(&class[..len as usize]);
+    // SAFETY: the process handle is closed on every path below.
+    let process = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, window.pid).ok()?;
+        let mut path = [0u16; 1024];
+        let mut size = path.len() as u32;
+        let read = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(path.as_mut_ptr()),
+            &mut size,
+        );
+        let _ = CloseHandle(handle);
+        read.ok()?;
+        String::from_utf16_lossy(&path[..size as usize])
+    };
+    let file = std::path::Path::new(&process)
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    // SAFETY: any window handle may be passed; 0 comes back for a bad one.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    Some(crate::anchors::WindowIdentity {
+        process: file,
+        class,
+        dpi,
+    })
+}
+
+/// Windows only in 3.0: no window is told apart elsewhere.
+#[cfg(not(target_os = "windows"))]
+pub fn identify(
+    _window: &crate::window_detect::DetectedWindow,
+) -> Option<crate::anchors::WindowIdentity> {
+    None
+}
+
+/// Why Retake with marks and `screen-mark reshoot` can't run here, if they
+/// can't: they are Windows only in 3.0.
+pub fn unavailable() -> Option<&'static str> {
+    (!cfg!(target_os = "windows")).then_some(
+        "Retake with marks and reshoot are Windows only in Screen Mark 3.0: \
+         they need UI Automation to find the elements again",
+    )
+}

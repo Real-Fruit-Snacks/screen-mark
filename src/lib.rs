@@ -27,6 +27,7 @@ pub mod ocr;
 pub mod overlay;
 pub mod pin;
 pub mod renderer;
+pub mod reshoot;
 pub mod retake;
 pub mod scan;
 pub mod scroll_frame;
