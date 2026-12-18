@@ -1,0 +1,567 @@
+//! Living screenshots, second half: taking a marked-up capture again on a
+//! screen that has changed, with its marks moved to where their UI elements
+//! went.
+//!
+//! A capture kept with anchors (see `anchors`) knows the elements its marks
+//! point at, the windows they were in, and where the capture was relative
+//! to the window that held most of it. A retake finds those windows again
+//! on the screen as it is now, reads their elements afresh, and places the
+//! marks: a mark with an anchor follows its element; the rest move with the
+//! region. Everything here is pure, over the stored snapshot and the fresh
+//! one, so tests feed it made-up trees.
+//!
+//! Nothing is guessed:
+//! * a window is found by its program's file name and its class: the one
+//!   at the stored position, or else the only one. Two or more, none of
+//!   them where it was, are "several windows";
+//! * an element is found by its path from its window, its control type and,
+//!   where they were kept, its name and AutomationId. Where its path has
+//!   changed (a row added above it), one with the same kinds of ancestors
+//!   and the same name is it; two such are "matches twice";
+//! * a change of DPI scales the region and the marks by the ratio of the
+//!   window's DPI now to its DPI then.
+//!
+//! What couldn't be found is listed by mark number, kind and control type,
+//! never by name or AutomationId: a command-line run's log can be public.
+
+use crate::anchors::{Element, Rect, Snapshot};
+use crate::tools::Annotation;
+
+/// Why a window recorded with a capture couldn't be found on the screen
+/// now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowProblem {
+    /// No window of that program and class is open.
+    NotFound,
+    /// Several are, and none of them is where it was.
+    Several,
+}
+
+impl WindowProblem {
+    pub fn describe(self) -> &'static str {
+        match self {
+            WindowProblem::NotFound => "its window isn't open",
+            WindowProblem::Several => "several windows could be it",
+        }
+    }
+}
+
+/// Why a mark's element wasn't found again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// Its window wasn't found.
+    Window(WindowProblem),
+    /// Nothing in its window is it.
+    Missing,
+    /// Two or more elements could be it.
+    Twice,
+}
+
+impl Lost {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Lost::Window(problem) => problem.describe(),
+            Lost::Missing => "not found",
+            Lost::Twice => "matches more than one element",
+        }
+    }
+}
+
+/// A mark that couldn't follow its element. It moved with the region
+/// instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unplaced {
+    /// Its number among the capture's marks, from 1.
+    pub mark: usize,
+    /// What kind of mark it is: "Arrow".
+    pub kind: &'static str,
+    /// The UI Automation control type of its element.
+    pub control_type: i32,
+    pub why: Lost,
+}
+
+impl Unplaced {
+    /// "mark 2 (Arrow on a Button): not found". Never a name.
+    pub fn describe(&self) -> String {
+        format!(
+            "mark {} ({} on {}): {}",
+            self.mark,
+            self.kind,
+            with_article(&control_type_name(self.control_type)),
+            self.why.describe()
+        )
+    }
+}
+
+/// Why a capture can't be taken again at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The window the region was in wasn't found.
+    Window(WindowProblem),
+    /// The region would be partly off the screens.
+    OffScreen,
+}
+
+impl Refusal {
+    pub fn describe(self) -> String {
+        match self {
+            Refusal::Window(WindowProblem::NotFound) => {
+                "the window it was taken from isn't open".to_string()
+            }
+            Refusal::Window(WindowProblem::Several) => {
+                "several windows could be the one it was taken from".to_string()
+            }
+            Refusal::OffScreen => "its window is partly off the screens".to_string(),
+        }
+    }
+}
+
+/// Where a capture is taken again, and its marks there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placement {
+    /// The region on the virtual desktop.
+    pub region: Rect,
+    /// The marks, in the new picture's pixels, in the order they were.
+    pub annotations: Vec<Annotation>,
+    /// How much bigger the region is than before: the DPI of its window
+    /// now over its DPI then; 1 for a region placed on the screen.
+    pub scale: f32,
+    /// Where each stored window was found, as an index into the fresh
+    /// snapshot's windows: `None` for one that wasn't looked for or found.
+    pub windows: Vec<Option<usize>>,
+    /// The window the region is placed by, as an index into the fresh
+    /// snapshot's windows.
+    pub region_window: Option<usize>,
+    /// Marks that couldn't follow their element, in order.
+    pub unplaced: Vec<Unplaced>,
+    /// How many marks followed their element.
+    pub followed: usize,
+}
+
+/// Where the stored window `window` is on the screen now, as an index into
+/// `fresh.windows`: of the windows of its program and class, the one whose
+/// frame's corner is where it was, or the only one. The program's file
+/// name is compared without regard to case.
+pub fn find_window(
+    stored: &Snapshot,
+    window: usize,
+    fresh: &Snapshot,
+) -> Result<usize, WindowProblem> {
+    let Some(was) = stored.windows.get(window) else {
+        return Err(WindowProblem::NotFound);
+    };
+    let Some(identity) = &was.identity else {
+        return Err(WindowProblem::NotFound);
+    };
+    let candidates: Vec<usize> = fresh
+        .windows
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            w.identity.as_ref().is_some_and(|id| {
+                id.process.eq_ignore_ascii_case(&identity.process) && id.class == identity.class
+            })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    // Where it was on the desktop.
+    let (x, y) = (
+        was.frame.x.saturating_add(stored.origin.0),
+        was.frame.y.saturating_add(stored.origin.1),
+    );
+    let fresh_corner = |i: usize| {
+        let f = fresh.windows[i].frame;
+        (
+            f.x.saturating_add(fresh.origin.0),
+            f.y.saturating_add(fresh.origin.1),
+        )
+    };
+    let in_place: Vec<usize> = candidates
+        .iter()
+        .copied()
+        .filter(|&i| fresh_corner(i) == (x, y))
+        .collect();
+    match (in_place.as_slice(), candidates.as_slice()) {
+        ([one], _) | ([], [one]) => Ok(*one),
+        (_, []) => Err(WindowProblem::NotFound),
+        _ => Err(WindowProblem::Several),
+    }
+}
+
+/// Whether `fresh` has every name `stored` kept.
+fn names_match(stored: &Element, fresh: &Element) -> bool {
+    let same = |a: &Option<crate::anchors::Private>, b: &Option<crate::anchors::Private>| {
+        a.as_ref().is_none_or(|a| b.as_ref() == Some(a))
+    };
+    same(&stored.name, &fresh.name) && same(&stored.automation_id, &fresh.automation_id)
+}
+
+/// Whether a kept name or AutomationId can tell the element apart.
+fn named(e: &Element) -> bool {
+    let some = |p: &Option<crate::anchors::Private>| p.as_ref().is_some_and(|p| !p.is_empty());
+    some(&e.name) || some(&e.automation_id)
+}
+
+/// The control types along a path, without the places among siblings.
+fn shape(e: &Element) -> impl Iterator<Item = i32> + '_ {
+    e.path.iter().map(|s| s.control_type)
+}
+
+/// The element of window `window` in `fresh` that is `stored` again: by
+/// its path, control type and the names it kept; or, where nothing has
+/// that path any more, by the kinds of its ancestors and its names, if it
+/// kept any. One that is offscreen now is not it.
+pub fn find_element(stored: &Element, fresh: &Snapshot, window: usize) -> Result<usize, Lost> {
+    let alike = |e: &&Element| {
+        e.window == window
+            && !e.offscreen
+            && e.control_type == stored.control_type
+            && names_match(stored, e)
+    };
+    let one = |found: Vec<usize>| match found.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(Lost::Missing),
+        _ => Err(Lost::Twice),
+    };
+    let exact: Vec<usize> = fresh
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| alike(e) && e.path == stored.path)
+        .map(|(i, _)| i)
+        .collect();
+    if !exact.is_empty() || !named(stored) {
+        return one(exact);
+    }
+    let moved: Vec<usize> = fresh
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            alike(e) && e.path.len() == stored.path.len() && shape(e).eq(shape(stored))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    one(moved)
+}
+
+/// The DPI of a fresh window over its DPI then; 1 when either is unknown.
+fn dpi_ratio(stored: &Snapshot, window: usize, fresh: &Snapshot, found: usize) -> f32 {
+    let then = stored.windows[window]
+        .identity
+        .as_ref()
+        .map_or(0, |i| i.dpi);
+    let now = fresh.windows[found].identity.as_ref().map_or(0, |i| i.dpi);
+    if then == 0 || now == 0 {
+        1.0
+    } else {
+        now as f32 / then as f32
+    }
+}
+
+/// Take a capture again: where its region is on the screen now, and its
+/// marks there.
+///
+/// `width` x `height` is the stored image, `annotations` its marks and
+/// `stored` the anchors kept with it, in its pixels. `fresh` is a walk of
+/// the screen as it is now, in virtual-desktop pixels, and `desktop` the
+/// part of the desktop the screens cover. The region is found by the
+/// window that held most of it (`Snapshot::region`), or is the same part of
+/// the screen. Each mark with an anchor follows its element, scaled with
+/// the element's bounds; every other mark, and one whose element isn't
+/// found, moves and scales with the region.
+pub fn place(
+    width: u32,
+    height: u32,
+    annotations: &[Annotation],
+    stored: &Snapshot,
+    fresh: &Snapshot,
+    desktop: Rect,
+) -> Result<Placement, Refusal> {
+    let mut windows: Vec<Option<Result<usize, WindowProblem>>> = vec![None; stored.windows.len()];
+    let mut locate = |w: usize| -> Result<usize, WindowProblem> {
+        match windows.get(w) {
+            Some(Some(found)) => *found,
+            Some(None) => {
+                let found = find_window(stored, w, fresh);
+                windows[w] = Some(found);
+                found
+            }
+            None => Err(WindowProblem::NotFound),
+        }
+    };
+
+    let region = stored.region(width, height);
+    let (region_rect, scale, region_window) = match region.window {
+        Some(w) => {
+            let found = locate(w).map_err(Refusal::Window)?;
+            let scale = dpi_ratio(stored, w, fresh, found);
+            let frame = fresh.windows[found]
+                .frame
+                .moved(fresh.origin.0, fresh.origin.1);
+            let r = region.rect;
+            let at = |v: i32| (v as f32 * scale).round() as i32;
+            (
+                Rect::new(
+                    frame.x.saturating_add(at(r.x)),
+                    frame.y.saturating_add(at(r.y)),
+                    at(r.width).max(1),
+                    at(r.height).max(1),
+                ),
+                scale,
+                Some(found),
+            )
+        }
+        None => (region.rect, 1.0, None),
+    };
+    if region_rect.is_empty() || !desktop.contains_rect(&region_rect) {
+        return Err(Refusal::OffScreen);
+    }
+
+    let anchored = stored.resolve(annotations);
+    let mut placed = Vec::with_capacity(annotations.len());
+    let mut unplaced = Vec::new();
+    let mut followed = 0;
+    for (i, (annotation, anchor)) in annotations.iter().zip(anchored).enumerate() {
+        let mut with_region = annotation.clone();
+        crate::tools::scale_annotation(&mut with_region, scale);
+        let Some(e) = anchor.map(|a| &stored.elements[a]) else {
+            placed.push(with_region);
+            continue;
+        };
+        let found = locate(e.window)
+            .map_err(Lost::Window)
+            .and_then(|w| find_element(e, fresh, w));
+        match found {
+            Ok(f) => {
+                let to = fresh.elements[f]
+                    .bounds
+                    .moved(fresh.origin.0, fresh.origin.1)
+                    .moved(-region_rect.x, -region_rect.y);
+                placed.push(follow(annotation, scale, e.bounds, to));
+                followed += 1;
+            }
+            Err(why) => {
+                unplaced.push(Unplaced {
+                    mark: i + 1,
+                    kind: kind_name(annotation),
+                    control_type: e.control_type,
+                    why,
+                });
+                placed.push(with_region);
+            }
+        }
+    }
+    Ok(Placement {
+        region: region_rect,
+        annotations: placed,
+        scale,
+        windows: windows
+            .into_iter()
+            .map(|w| w.and_then(Result::ok))
+            .collect(),
+        region_window,
+        unplaced,
+        followed,
+    })
+}
+
+/// Where a point of an element's old bounds `from` is in its new bounds
+/// `to`: at the same fraction across and down.
+fn map_point(x: f32, y: f32, from: Rect, to: Rect) -> (f32, f32) {
+    let across = |v: f32, a: i32, aw: i32, b: i32, bw: i32| {
+        if aw <= 0 {
+            b as f32 + (v - a as f32)
+        } else {
+            b as f32 + (v - a as f32) * bw as f32 / aw as f32
+        }
+    };
+    (
+        across(x, from.x, from.width, to.x, to.width),
+        across(y, from.y, from.height, to.y, to.height),
+    )
+}
+
+/// A mark anchored to an element whose bounds were `from` and are `to`
+/// now. An arrow and a step marker keep their shape, scaled with the
+/// region, and are moved so the head or centre is on the same spot of the
+/// element. A rectangle, ellipse or highlight is fitted to the element's
+/// new bounds as it fitted the old.
+fn follow(annotation: &Annotation, scale: f32, from: Rect, to: Rect) -> Annotation {
+    let mut a = annotation.clone();
+    let shift = |a: &mut Annotation, (ox, oy): (f32, f32)| {
+        let (nx, ny) = map_point(ox, oy, from, to);
+        crate::tools::scale_annotation(a, scale);
+        let (sx, sy) = (ox * scale, oy * scale);
+        crate::tools::move_annotation(a, nx - sx, ny - sy);
+    };
+    let fit = |x: f32, y: f32, w: f32, h: f32| {
+        let (x0, y0) = map_point(x, y, from, to);
+        let (x1, y1) = map_point(x + w, y + h, from, to);
+        (x0, y0, x1 - x0, y1 - y0)
+    };
+    let widths = |t: &mut f32| *t = (*t * scale).max(1.0);
+    match &mut a {
+        Annotation::Arrow { end, .. } => {
+            let head = (end.x, end.y);
+            shift(&mut a, head);
+        }
+        Annotation::StepMarker { position, .. } => {
+            let centre = (position.x, position.y);
+            shift(&mut a, centre);
+        }
+        Annotation::Rectangle {
+            top_left,
+            size,
+            thickness,
+            ..
+        } => {
+            let (x, y, w, h) = fit(top_left.x, top_left.y, size.width, size.height);
+            *top_left = crate::geometry::Point::new(x, y);
+            *size = crate::geometry::Size::new(w, h);
+            widths(thickness);
+        }
+        Annotation::RoundedRect {
+            top_left,
+            size,
+            thickness,
+            radius,
+            ..
+        } => {
+            let (x, y, w, h) = fit(top_left.x, top_left.y, size.width, size.height);
+            *top_left = crate::geometry::Point::new(x, y);
+            *size = crate::geometry::Size::new(w, h);
+            *radius *= scale;
+            widths(thickness);
+        }
+        Annotation::Highlight { top_left, size, .. } => {
+            let (x, y, w, h) = fit(top_left.x, top_left.y, size.width, size.height);
+            *top_left = crate::geometry::Point::new(x, y);
+            *size = crate::geometry::Size::new(w, h);
+        }
+        Annotation::Ellipse {
+            center,
+            radius_x,
+            radius_y,
+            thickness,
+            ..
+        } => {
+            let (x, y, w, h) = fit(
+                center.x - *radius_x,
+                center.y - *radius_y,
+                *radius_x * 2.0,
+                *radius_y * 2.0,
+            );
+            *center = crate::geometry::Point::new(x + w / 2.0, y + h / 2.0);
+            *radius_x = w / 2.0;
+            *radius_y = h / 2.0;
+            widths(thickness);
+        }
+        // Not anchored (see `anchors`): they move with the region.
+        _ => crate::tools::scale_annotation(&mut a, scale),
+    }
+    a
+}
+
+/// What a mark is called in a list of what couldn't be placed.
+pub fn kind_name(annotation: &Annotation) -> &'static str {
+    match annotation {
+        Annotation::Arrow { .. } => "Arrow",
+        Annotation::Rectangle { .. } => "Rectangle",
+        Annotation::RoundedRect { .. } => "Rounded rectangle",
+        Annotation::Ellipse { .. } => "Ellipse",
+        Annotation::Line { .. } => "Line",
+        Annotation::Pencil { .. } => "Pencil",
+        Annotation::Highlight { .. } => "Highlight",
+        Annotation::Text { .. } => "Text",
+        Annotation::StepMarker { .. } => "Step marker",
+        Annotation::Pixelate { .. } => "Pixelate",
+        Annotation::Spotlight { .. } => "Spotlight",
+        Annotation::Measurement { .. } => "Measurement",
+        Annotation::Redact { .. } => "Redact",
+    }
+}
+
+/// UI Automation's name for a control type id (`UIA_ButtonControlTypeId`
+/// is 50000): "Button".
+pub fn control_type_name(id: i32) -> String {
+    const NAMES: [&str; 41] = [
+        "Button",
+        "Calendar",
+        "CheckBox",
+        "ComboBox",
+        "Edit",
+        "Hyperlink",
+        "Image",
+        "ListItem",
+        "List",
+        "Menu",
+        "MenuBar",
+        "MenuItem",
+        "ProgressBar",
+        "RadioButton",
+        "ScrollBar",
+        "Slider",
+        "Spinner",
+        "StatusBar",
+        "Tab",
+        "TabItem",
+        "Text",
+        "ToolBar",
+        "ToolTip",
+        "Tree",
+        "TreeItem",
+        "Custom",
+        "Group",
+        "Thumb",
+        "DataGrid",
+        "DataItem",
+        "Document",
+        "SplitButton",
+        "Window",
+        "Pane",
+        "Header",
+        "HeaderItem",
+        "Table",
+        "TitleBar",
+        "Separator",
+        "SemanticZoom",
+        "AppBar",
+    ];
+    usize::try_from(id - 50000)
+        .ok()
+        .and_then(|i| NAMES.get(i))
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| format!("control type {id}"))
+}
+
+/// "a Button", "an Edit".
+fn with_article(noun: &str) -> String {
+    let vowel = noun
+        .chars()
+        .next()
+        .is_some_and(|c| "AEIOUaeiou".contains(c));
+    format!("{} {noun}", if vowel { "an" } else { "a" })
+}
+
+/// Whether a top-level window of a program other than the capture's is
+/// over the region now. `windows` are the windows on screen, front to back,
+/// as `(frame, process id)`, the same list as the fresh snapshot's; the
+/// capture's own windows are those `placement` found. Only windows in
+/// front of the region's window count (any, for a region placed on the
+/// screen with no window found): what is behind it doesn't show.
+pub fn window_over(placement: &Placement, windows: &[(Rect, u32)]) -> bool {
+    let found: Vec<usize> = placement.windows.iter().flatten().copied().collect();
+    let ours: Vec<u32> = found
+        .iter()
+        .filter_map(|&i| windows.get(i).map(|w| w.1))
+        .collect();
+    let limit = placement
+        .region_window
+        .or_else(|| found.iter().copied().max())
+        .unwrap_or(windows.len());
+    windows
+        .iter()
+        .take(limit)
+        .any(|(frame, pid)| !ours.contains(pid) && frame.intersects(&placement.region))
+}
