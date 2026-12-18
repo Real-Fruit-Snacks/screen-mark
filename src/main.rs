@@ -144,6 +144,9 @@ struct App {
     quit_warned: bool,
     /// The version this one replaced, when an update started it.
     updated_from: Option<String>,
+    /// The thread that records a capture's UI elements, while Settings has
+    /// it on (see `walker`). Made ahead of the grab it is for.
+    walker: Option<screen_mark::walker::Walker>,
 }
 
 /// Where an update stands. The worker threads write it; the event loop
@@ -352,6 +355,31 @@ impl App {
             restart_handled: false,
             quit_warned: false,
             updated_from: None,
+            walker: None,
+        }
+        .with_walker()
+    }
+
+    /// The app with its UI element thread started, if Settings has it on.
+    fn with_walker(mut self) -> Self {
+        self.sync_walker();
+        self
+    }
+
+    /// Start or stop the thread that records UI elements, as Settings
+    /// says: started ahead of the next grab, since making UI Automation's
+    /// object takes a moment.
+    fn sync_walker(&mut self) {
+        if !self.config.records_ui_elements() {
+            self.walker = None;
+        } else if self.walker.is_none() {
+            self.walker = match screen_mark::walker::Walker::start() {
+                Ok(walker) => Some(walker),
+                Err(e) => {
+                    tracing::warn!("UI elements won't be recorded: {e}");
+                    None
+                }
+            };
         }
     }
 
@@ -913,13 +941,30 @@ impl App {
     /// Grab the desktop and open the overlay on it, in window-capture mode
     /// if `pick_window`. A failure at any step is reported in a popup.
     fn trigger_capture(&mut self, event_loop: &ActiveEventLoop, pick_window: bool) {
+        self.open_capture(event_loop, pick_window, true);
+    }
+
+    /// `trigger_capture`, recording the UI elements on screen if `record`
+    /// and Settings has it on: a walk starts right after the grab, before
+    /// the overlay shows (see `walker`). A scrolling capture's pick records
+    /// none: its picture is stitched later.
+    pub(crate) fn open_capture(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        pick_window: bool,
+        record: bool,
+    ) {
         if self.overlay_window.is_some() || self.scrolling() {
             tracing::info!("Overlay already open, ignoring capture trigger");
             return;
         }
+        // Its thread and UI Automation object are made before the grab.
+        self.sync_walker();
+        let walker = self.walker.clone().filter(|_| record);
         let Some(screenshot) = self.grab_desktop(event_loop) else {
             return;
         };
+        let grabbed_at = Instant::now();
         tracing::info!(
             "Captured screen: {}x{} at ({}, {})",
             screenshot.width,
@@ -929,13 +974,24 @@ impl App {
         );
         // The windows on screen now, front to back. The overlay itself is
         // not among them: it is created below, and is screen-mark's own.
-        let windows = pick_window.then(|| {
+        let found = (pick_window || walker.is_some()).then(|| {
             let found = window_detect::enumerate_windows();
             tracing::info!("Enumerated {} windows", found.len());
             found
         });
+        let anchoring = walker.zip(found.clone()).map(|(walker, windows)| {
+            let request = screen_mark::walker::WalkRequest::for_capture(
+                grabbed_at,
+                windows,
+                display::pointer(),
+                window_detect::foreground(),
+            );
+            screen_mark::anchors::Anchoring::Walk(walker.walk(request))
+        });
+        let windows = found.filter(|_| pick_window);
 
         let mut overlay = OverlayState::new(screenshot, &self.config);
+        overlay.anchoring = anchoring;
         overlay.window_pick = windows;
         overlay.window_frames = pick_window && screen_mark::covered_window::available();
         self.show_overlay(event_loop, overlay);
@@ -1270,6 +1326,7 @@ impl App {
         self.settings_window = None;
         if saved {
             self.config = Config::load();
+            self.sync_walker();
             self.keymap = KeyMap::from_report(&self.config.key_report());
             screen_mark::theme::set_mode(self.config.theme_mode());
             export::set_file_name(&self.config.general.file_name);

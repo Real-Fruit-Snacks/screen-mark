@@ -127,6 +127,61 @@ pub fn enumerate_windows() -> Vec<DetectedWindow> {
     Vec::new()
 }
 
+/// A window's visible frame now, measured as `enumerate_windows` does:
+/// `None` when it is gone, hidden or minimised.
+#[cfg(target_os = "windows")]
+pub fn frame_of(handle: isize) -> Option<WinRect> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
+    };
+    let hwnd = HWND(handle as *mut core::ffi::c_void);
+    // SAFETY: plain Win32 calls; the RECT is ours and outlives them.
+    unsafe {
+        if !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool()
+        {
+            return None;
+        }
+        let mut rect = RECT::default();
+        let dwm = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut rect as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        );
+        if dwm.is_err() && GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+        Some((
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+        ))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn frame_of(_handle: isize) -> Option<WinRect> {
+    None
+}
+
+/// The window that has the keyboard focus, as a handle; 0 when there is
+/// none or it can't be known here.
+pub fn foreground() -> isize {
+    #[cfg(target_os = "windows")]
+    {
+        // SAFETY: a plain getter.
+        let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        hwnd.0 as isize
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        0
+    }
+}
+
 /// The front-most window under the given screen-space point, as an index
 /// into `windows`. screen-mark's own windows are passed over.
 pub fn window_at_point(windows: &[DetectedWindow], screen_x: i32, screen_y: i32) -> Option<usize> {

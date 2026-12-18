@@ -15,15 +15,18 @@
 //! lets it go when dropped. The thread ends when the last [`Client`] clone
 //! is dropped.
 //!
-//! What it does now is for scrolling capture: find the scrollable element at
-//! a point and scroll it through its `ScrollPattern`. Other jobs (such as a
-//! time- and depth-limited snapshot of the elements in given windows) belong
-//! here too, as more methods that hand a closure to the thread the way
-//! these do. Jobs run one at a time, so a long one should watch a deadline
-//! between calls.
+//! What [`Client`] does is for scrolling capture: find the scrollable
+//! element at a point and scroll it through its `ScrollPattern`. Jobs run
+//! one at a time, so a long one should watch a deadline between calls.
 //!
-//! Nothing here reads, keeps or logs an element's name or a window's title:
-//! either can hold what the user is about to redact.
+//! Recording a capture's UI elements (`anchors`) reads whole windows, which
+//! takes far longer than a scroll: it has a thread and a UI Automation
+//! object of its own (`walker::Walker`), and reads through
+//! [`ElementReader`], so a scroll never waits behind a walk.
+//!
+//! Nothing here logs an element's name or a window's title: either can
+//! hold what the user is about to redact. The scrolling client never reads
+//! them; [`ElementReader`] hands names to `anchors` as `anchors::Private`.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -295,6 +298,9 @@ fn start_thread() -> Result<Client, UiaError> {
 #[cfg(target_os = "windows")]
 use win::Worker;
 
+#[cfg(target_os = "windows")]
+pub use win::ElementReader;
+
 /// No UI Automation here: a [`Client`] is never made, and there is no
 /// worker for a job to reach.
 #[cfg(not(target_os = "windows"))]
@@ -316,30 +322,43 @@ impl Worker {
 #[cfg(target_os = "windows")]
 mod win {
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::mpsc;
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use std::sync::{mpsc, Arc};
 
     use windows::core::Interface;
-    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Foundation::{CloseHandle, HWND, POINT};
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED,
+        COINIT_MULTITHREADED, SAFEARRAY,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement,
-        IUIAutomationScrollPattern, IUIAutomationTreeWalker, ScrollAmount_LargeIncrement,
-        ScrollAmount_NoAmount, ScrollAmount_SmallIncrement, UIA_ScrollPatternId,
-        UIA_ScrollPatternNoScroll, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_INVALIDOPERATION,
-        UIA_E_TIMEOUT,
+        AutomationElementMode_None, CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2,
+        IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationPropertyChangedEventHandler,
+        IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationScrollPattern,
+        IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl,
+        IUIAutomationTreeWalker, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
+        ScrollAmount_SmallIncrement, StructureChangeType, TreeScope_Subtree,
+        UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+        UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_ScrollHorizontalScrollPercentPropertyId,
+        UIA_ScrollPatternId, UIA_ScrollPatternNoScroll, UIA_ScrollVerticalScrollPercentPropertyId,
+        UIA_E_ELEMENTNOTAVAILABLE, UIA_E_INVALIDOPERATION, UIA_E_TIMEOUT, UIA_PROPERTY_ID,
     };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT,
+        GetAncestor, GetClassNameW, GetWindowThreadProcessId, IsHungAppWindow, IsWindow,
+        WindowFromPoint, GA_ROOT,
     };
 
     use super::{
         percent_after, Job, ScrollPosition, ScrollStep, ScrollTarget, TargetInfo, UiaError,
         CONNECTION_TIMEOUT_MS, MAX_PARENTS, TRANSACTION_TIMEOUT_MS,
     };
+    use crate::anchors::{Node, Private, Rect as AnchorRect, WindowIdentity};
+    use crate::window_detect::DetectedWindow;
 
     /// The thread's state: UI Automation itself, and the elements callers
     /// hold a [`ScrollTarget`] for.
@@ -390,20 +409,8 @@ mod win {
 
     impl Worker {
         fn new() -> Result<Self, UiaError> {
-            // SAFETY: COM is initialised on this thread (thread_main).
-            let automation: IUIAutomation = unsafe {
-                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
-                    .or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))
-            }
-            .map_err(|e| UiaError::Start(e.message().to_string()))?;
-            // Windows 8 and later: don't wait 20 seconds on a hung app.
-            if let Ok(automation2) = automation.cast::<IUIAutomation2>() {
-                // SAFETY: plain setters on a live object.
-                unsafe {
-                    let _ = automation2.SetConnectionTimeout(CONNECTION_TIMEOUT_MS);
-                    let _ = automation2.SetTransactionTimeout(TRANSACTION_TIMEOUT_MS);
-                }
-            }
+            // COM is initialised on this thread (thread_main).
+            let (automation, _) = new_automation()?;
             // The raw view: every element, so a scroller the control view
             // leaves out is still found.
             // SAFETY: a getter on a live object.
@@ -580,6 +587,398 @@ mod win {
             UIA_E_ELEMENTNOTAVAILABLE => UiaError::Gone,
             UIA_E_TIMEOUT => UiaError::TimedOut,
             _ => UiaError::Call(format!("{:#010x} {}", hresult(e), e.message())),
+        }
+    }
+
+    // ───────────────────── reading windows for a walk ─────────────────────
+
+    /// A UI Automation object of its own, with short timeouts: a hung app
+    /// costs a walk at most its budget. Made on the calling thread, which
+    /// it sets up for COM's multithreaded apartment.
+    pub(super) fn new_automation() -> Result<(IUIAutomation, Option<IUIAutomation2>), UiaError> {
+        // SAFETY: COM is initialised on this thread by the caller.
+        let automation: IUIAutomation = unsafe {
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                .or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))
+        }
+        .map_err(|e| UiaError::Start(e.message().to_string()))?;
+        // Windows 8 and later: don't wait 20 seconds on a hung app.
+        let automation2 = automation.cast::<IUIAutomation2>().ok();
+        if let Some(a) = &automation2 {
+            // SAFETY: plain setters on a live object.
+            unsafe {
+                let _ = a.SetConnectionTimeout(CONNECTION_TIMEOUT_MS);
+                let _ = a.SetTransactionTimeout(TRANSACTION_TIMEOUT_MS);
+            }
+        }
+        Ok((automation, automation2))
+    }
+
+    /// How many elements one window's read may hold: past it, the rest of
+    /// a huge tree is left out (a snapshot keeps fewer still).
+    const MAX_READ: usize = 2 * crate::anchors::MAX_ELEMENTS;
+
+    /// Reads windows' UI elements for the walk thread (`walker`): one
+    /// cached request per window for its whole subtree in the control view,
+    /// with each element's name, control type, AutomationId, bounds and
+    /// `IsOffscreen`, and never the window's title.
+    pub struct ElementReader {
+        inner: Option<Reader>,
+        com: bool,
+    }
+
+    struct Reader {
+        automation: IUIAutomation,
+        automation2: Option<IUIAutomation2>,
+        request: IUIAutomationCacheRequest,
+    }
+
+    impl ElementReader {
+        /// Set the calling thread up for COM and make UI Automation's
+        /// object there; the reader must stay on that thread.
+        pub fn new() -> Result<ElementReader, UiaError> {
+            // SAFETY: once on this thread; undone in Drop after every COM
+            // object made here is gone.
+            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            if com.is_err() {
+                return Err(UiaError::Start(format!("COM: {}", com.message())));
+            }
+            let mut reader = ElementReader {
+                inner: None,
+                com: true,
+            };
+            let (automation, automation2) = new_automation()?;
+            // SAFETY: COM calls on live objects of this thread.
+            let request = unsafe {
+                let request = automation.CreateCacheRequest().map_err(|e| failed(&e))?;
+                for property in [
+                    UIA_ControlTypePropertyId,
+                    UIA_BoundingRectanglePropertyId,
+                    UIA_IsOffscreenPropertyId,
+                    UIA_NamePropertyId,
+                    UIA_AutomationIdPropertyId,
+                ] {
+                    request.AddProperty(property).map_err(|e| failed(&e))?;
+                }
+                request
+                    .SetTreeScope(TreeScope_Subtree)
+                    .map_err(|e| failed(&e))?;
+                let control_view = automation.ControlViewCondition().map_err(|e| failed(&e))?;
+                request
+                    .SetTreeFilter(&control_view)
+                    .map_err(|e| failed(&e))?;
+                // Only what is cached: no live link to each element.
+                request
+                    .SetAutomationElementMode(AutomationElementMode_None)
+                    .map_err(|e| failed(&e))?;
+                request
+            };
+            reader.inner = Some(Reader {
+                automation,
+                automation2,
+                request,
+            });
+            Ok(reader)
+        }
+
+        fn reader(&self) -> Result<&Reader, UiaError> {
+            self.inner
+                .as_ref()
+                .ok_or_else(|| UiaError::Start("UI Automation isn't set up".into()))
+        }
+    }
+
+    impl Drop for ElementReader {
+        fn drop(&mut self) {
+            self.inner = None;
+            if self.com {
+                // SAFETY: pairs the CoInitializeEx in `new`, on the same
+                // thread, after its COM objects are released.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    impl Reader {
+        /// Wait on an app no longer than `limit` for any one call.
+        fn limit(&self, limit: std::time::Duration) {
+            if let Some(a) = &self.automation2 {
+                let ms = (limit.as_millis() as u32).clamp(20, TRANSACTION_TIMEOUT_MS);
+                // SAFETY: a plain setter on a live object.
+                unsafe {
+                    let _ = a.SetTransactionTimeout(ms);
+                    let _ = a.SetConnectionTimeout(ms.min(CONNECTION_TIMEOUT_MS));
+                }
+            }
+        }
+    }
+
+    fn hwnd_of(window: &DetectedWindow) -> HWND {
+        HWND(window.handle as *mut core::ffi::c_void)
+    }
+
+    impl crate::walker::Reader for ElementReader {
+        fn walkable(&mut self, window: &DetectedWindow) -> bool {
+            let hwnd = hwnd_of(window);
+            // SAFETY: plain Win32 calls on a handle that may be stale,
+            // which they allow.
+            unsafe {
+                IsWindow(hwnd).as_bool()
+                    && !IsHungAppWindow(hwnd).as_bool()
+                    && !owned_by_us(GetAncestor(hwnd, GA_ROOT))
+            }
+        }
+
+        fn watch(
+            &mut self,
+            window: &DetectedWindow,
+            limit: std::time::Duration,
+        ) -> Result<Box<dyn crate::walker::Watch>, UiaError> {
+            let reader = self.reader()?;
+            reader.limit(limit);
+            let counts = Arc::new(Counts::default());
+            let structure: IUIAutomationStructureChangedEventHandler =
+                Changed(Arc::clone(&counts)).into();
+            let property: IUIAutomationPropertyChangedEventHandler =
+                structure.cast().map_err(|e| failed(&e))?;
+            // SAFETY: COM calls on live objects of this thread.
+            unsafe {
+                let root = reader
+                    .automation
+                    .ElementFromHandle(hwnd_of(window))
+                    .map_err(|e| failed(&e))?;
+                reader
+                    .automation
+                    .AddStructureChangedEventHandler(
+                        &root,
+                        TreeScope_Subtree,
+                        None::<&IUIAutomationCacheRequest>,
+                        &structure,
+                    )
+                    .map_err(|e| failed(&e))?;
+                let watching = Watching {
+                    automation: reader.automation.clone(),
+                    root,
+                    structure,
+                    property: None,
+                    counts,
+                };
+                let added = reader.automation.AddPropertyChangedEventHandlerNativeArray(
+                    &watching.root,
+                    TreeScope_Subtree,
+                    None::<&IUIAutomationCacheRequest>,
+                    &property,
+                    &[
+                        UIA_ScrollVerticalScrollPercentPropertyId,
+                        UIA_ScrollHorizontalScrollPercentPropertyId,
+                    ],
+                );
+                match added {
+                    Ok(()) => Ok(Box::new(Watching {
+                        property: Some(property),
+                        ..watching
+                    })),
+                    Err(e) => {
+                        // Removes the structure handler.
+                        watching.stop_watching();
+                        Err(failed(&e))
+                    }
+                }
+            }
+        }
+
+        fn read(
+            &mut self,
+            window: &DetectedWindow,
+            limit: std::time::Duration,
+        ) -> Result<(WindowIdentity, Vec<Node>), UiaError> {
+            let reader = self.reader()?;
+            reader.limit(limit);
+            let hwnd = hwnd_of(window);
+            // SAFETY: COM calls on live objects of this thread.
+            let root = unsafe {
+                reader
+                    .automation
+                    .ElementFromHandleBuildCache(hwnd, &reader.request)
+            }
+            .map_err(|e| failed(&e))?;
+            let nodes = cached_tree(&root);
+            Ok((identity(hwnd, window.pid), nodes))
+        }
+
+        fn frame(&mut self, window: &DetectedWindow) -> Option<crate::window_detect::WinRect> {
+            crate::window_detect::frame_of(window.handle)
+        }
+    }
+
+    /// The cached subtree under `root`, root first, each node after its
+    /// parent and children in order. Text an app gave an element is kept
+    /// as `Private`.
+    fn cached_tree(root: &IUIAutomationElement) -> Vec<Node> {
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut stack: Vec<(IUIAutomationElement, Option<usize>)> = vec![(root.clone(), None)];
+        while let Some((element, parent)) = stack.pop() {
+            if nodes.len() >= MAX_READ {
+                break;
+            }
+            let index = nodes.len();
+            nodes.push(node_of(&element, parent));
+            // SAFETY: COM calls on cached data of live objects.
+            let Ok(children) = (unsafe { element.GetCachedChildren() }) else {
+                continue;
+            };
+            let count = unsafe { children.Length() }.unwrap_or(0);
+            // Last child pushed first: the first is read next.
+            for i in (0..count).rev() {
+                if let Ok(child) = unsafe { children.GetElement(i) } {
+                    stack.push((child, Some(index)));
+                }
+            }
+        }
+        nodes
+    }
+
+    fn node_of(element: &IUIAutomationElement, parent: Option<usize>) -> Node {
+        let text = |b: windows::core::Result<windows::core::BSTR>| {
+            b.ok()
+                .map(|b| b.to_string())
+                .filter(|s| !s.is_empty())
+                .map(Private::new)
+        };
+        // SAFETY: getters of cached properties on a live object.
+        unsafe {
+            let r = element.CachedBoundingRectangle().unwrap_or_default();
+            Node {
+                parent,
+                control_type: element.CachedControlType().map(|t| t.0).unwrap_or(0),
+                bounds: AnchorRect::from_edges(r.left, r.top, r.right, r.bottom),
+                offscreen: element
+                    .CachedIsOffscreen()
+                    .map(|b| b.as_bool())
+                    .unwrap_or(false),
+                name: text(element.CachedName()),
+                automation_id: text(element.CachedAutomationId()),
+            }
+        }
+    }
+
+    /// What finds a window again: its program's file name, its class and
+    /// its DPI. Never its title.
+    fn identity(hwnd: HWND, pid: u32) -> WindowIdentity {
+        let mut class = [0u16; 256];
+        // SAFETY: plain Win32 calls writing into buffers we own.
+        let class = unsafe {
+            let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+            String::from_utf16_lossy(&class[..n.min(class.len())])
+        };
+        WindowIdentity {
+            process: program_name(pid).unwrap_or_default(),
+            class,
+            dpi: unsafe { GetDpiForWindow(hwnd) },
+        }
+    }
+
+    /// The file name of the program a process runs, such as `msedge.exe`.
+    fn program_name(pid: u32) -> Option<String> {
+        // SAFETY: the handle is closed below; the buffer is ours.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let got = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(process);
+            got.ok()?;
+            let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+            std::path::Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+        }
+    }
+
+    /// How many events a watched window sent.
+    #[derive(Default)]
+    struct Counts {
+        structure: AtomicU32,
+        scroll: AtomicU32,
+    }
+
+    /// Counts what UI Automation says changed. Called on UI Automation's
+    /// own threads.
+    #[windows_core::implement(
+        IUIAutomationStructureChangedEventHandler,
+        IUIAutomationPropertyChangedEventHandler
+    )]
+    struct Changed(Arc<Counts>);
+
+    impl IUIAutomationStructureChangedEventHandler_Impl for Changed_Impl {
+        fn HandleStructureChangedEvent(
+            &self,
+            _sender: Option<&IUIAutomationElement>,
+            _change: StructureChangeType,
+            _runtime_id: *const SAFEARRAY,
+        ) -> windows::core::Result<()> {
+            self.0.structure.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    impl IUIAutomationPropertyChangedEventHandler_Impl for Changed_Impl {
+        fn HandlePropertyChangedEvent(
+            &self,
+            _sender: Option<&IUIAutomationElement>,
+            _property: UIA_PROPERTY_ID,
+            _value: &windows::core::VARIANT,
+        ) -> windows::core::Result<()> {
+            self.0.scroll.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    /// A window being watched: its event handlers, until stopped.
+    struct Watching {
+        automation: IUIAutomation,
+        root: IUIAutomationElement,
+        structure: IUIAutomationStructureChangedEventHandler,
+        property: Option<IUIAutomationPropertyChangedEventHandler>,
+        counts: Arc<Counts>,
+    }
+
+    impl Watching {
+        fn stop_watching(self) {
+            // SAFETY: COM calls on live objects of this thread. A removal
+            // that fails leaves UI Automation to drop the handler with the
+            // element.
+            unsafe {
+                let _ = self
+                    .automation
+                    .RemoveStructureChangedEventHandler(&self.root, &self.structure);
+                if let Some(property) = &self.property {
+                    let _ = self
+                        .automation
+                        .RemovePropertyChangedEventHandler(&self.root, property);
+                }
+            }
+            let (s, p) = (
+                self.counts.structure.load(Ordering::Relaxed),
+                self.counts.scroll.load(Ordering::Relaxed),
+            );
+            tracing::debug!("UI elements: {s} structure and {p} scroll events while watched");
+        }
+    }
+
+    impl crate::walker::Watch for Watching {
+        fn changed(&self) -> bool {
+            self.counts.structure.load(Ordering::Relaxed) > 0
+                || self.counts.scroll.load(Ordering::Relaxed) > 0
+        }
+
+        fn stop(self: Box<Self>) {
+            (*self).stop_watching();
         }
     }
 }

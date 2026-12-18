@@ -147,6 +147,11 @@ pub struct GeneralConfig {
     /// password, card number or email address (see `overlay::hold`).
     #[serde(default = "default_true")]
     pub check_for_secrets: bool,
+    /// Record the UI elements under a capture's marks, so a retake can
+    /// move the marks with them (see `anchors`). Off until turned on;
+    /// Windows only.
+    #[serde(default)]
+    pub record_ui_elements: bool,
 }
 
 impl Default for GeneralConfig {
@@ -168,6 +173,7 @@ impl Default for GeneralConfig {
             file_name: d_file_name(),
             sign_saved_captures: false,
             check_for_secrets: true,
+            record_ui_elements: false,
         }
     }
 }
@@ -744,6 +750,13 @@ impl Config {
             let dir = self.general.save_directory.trim();
             dir.is_empty() || !std::path::Path::new(dir).is_dir()
         })
+    }
+
+    /// Whether captures record the UI elements on screen (see `anchors`):
+    /// Settings has it on, and this is Windows. Living screenshots are
+    /// Windows only in 3.0; elsewhere nothing walks, whatever the file says.
+    pub fn records_ui_elements(&self) -> bool {
+        self.general.record_ui_elements && cfg!(target_os = "windows")
     }
 
     /// The one-press screenshot grabs every monitor (true) or the one under

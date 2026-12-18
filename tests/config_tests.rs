@@ -175,6 +175,21 @@ fn signing_is_off_unless_switched_on() {
 }
 
 #[test]
+fn recording_ui_elements_is_off_unless_switched_on() {
+    assert!(!Config::default().general.record_ui_elements);
+    // A 2.5.1 config has no such key.
+    let old: Config = toml::from_str("[general]\ndefault_color = \"blue\"\n").unwrap();
+    assert!(!old.general.record_ui_elements);
+    let on: Config = toml::from_str("[general]\nrecord_ui_elements = true\n").unwrap();
+    assert!(on.general.record_ui_elements);
+    let written = toml::to_string(&on).unwrap();
+    assert!(written.contains("record_ui_elements = true"), "{written}");
+    // Windows only in 3.0: switched on elsewhere, nothing records.
+    assert!(!Config::default().records_ui_elements());
+    assert_eq!(on.records_ui_elements(), cfg!(target_os = "windows"));
+}
+
+#[test]
 fn zoom_to_fit_and_to_100_percent_have_their_own_keys() {
     use screen_mark::keys::KeyId;
     let cfg = Config::default();

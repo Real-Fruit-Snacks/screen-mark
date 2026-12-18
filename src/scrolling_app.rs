@@ -71,7 +71,8 @@ impl App {
             self.scroll_refused(event_loop, e.to_string());
             return;
         }
-        self.trigger_capture(event_loop, false);
+        // A stitched capture gets no UI elements: none are recorded.
+        self.open_capture(event_loop, false, false);
         if let AppState::Capturing(overlay) = &mut self.state {
             overlay.scroll_pick = true;
             overlay.show_toast(

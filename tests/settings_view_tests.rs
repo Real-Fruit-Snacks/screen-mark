@@ -675,6 +675,59 @@ fn zoom_to_fit_and_to_100_percent_have_rows_in_the_keys_tab() {
     screen_mark::theme::set_mode(current);
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn recording_ui_elements_is_off_until_switched_on_and_says_what_history_keeps() {
+    use screen_mark::access::Request;
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let current = screen_mark::theme::mode();
+    for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        screen_mark::theme::set_mode(mode);
+        let mut v = view();
+        assert!(!v.config.general.record_ui_elements);
+        click(&mut v, Action::SwitchTab(Tab::Capture));
+        v.render();
+        let index = v
+            .widgets()
+            .iter()
+            .position(|w| w.action == Action::ToggleUiElements)
+            .expect("the switch is on the Capture tab");
+        let switch = v.widgets()[index].clone();
+        assert_eq!(switch.checked, Some(false));
+        // What a screen reader hears: what is read, what History keeps and
+        // where, and what keeps none.
+        for words in ["UI elements", "History", "names", "this computer", "Redact"] {
+            assert!(switch.label.contains(words), "{words}: {}", switch.label);
+        }
+        // At the bottom of the tab: the wheel brings it up and a click
+        // turns it on.
+        assert!(v.hit_rect(Action::ToggleUiElements).is_none());
+        assert!(v.scroll_by(-100.0));
+        click(&mut v, Action::ToggleUiElements);
+        assert!(v.config.general.record_ui_elements);
+        snapshot(&mut v, &format!("capture-ui-elements-{name}"));
+        // A screen reader turns it back off.
+        v.request(Request::Press(index));
+        v.render();
+        assert!(!v.config.general.record_ui_elements);
+        assert_eq!(v.snapshot().controls[index].checked, Some(false));
+    }
+    screen_mark::theme::set_mode(current);
+}
+
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn there_is_no_switch_for_ui_elements_off_windows() {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = view();
+    click(&mut v, Action::SwitchTab(Tab::Capture));
+    v.render();
+    assert!(v
+        .widgets()
+        .iter()
+        .all(|w| w.action != Action::ToggleUiElements));
+}
+
 #[test]
 fn the_check_for_secrets_is_on_until_switched_off_and_says_what_it_skips() {
     use screen_mark::access::Request;
@@ -697,7 +750,10 @@ fn the_check_for_secrets_is_on_until_switched_off_and_says_what_it_skips() {
     }
     // Below the fold; the wheel brings it up and a click turns it off.
     assert!(v.hit_rect(Action::ToggleSecretCheck).is_none());
-    assert!(v.scroll_by(-100.0));
+    while v.hit_rect(Action::ToggleSecretCheck).is_none() {
+        assert!(v.scroll_by(-1.0), "never came into view");
+        v.render();
+    }
     click(&mut v, Action::ToggleSecretCheck);
     assert!(!v.config.general.check_for_secrets);
     snapshot(&mut v, "capture-secrets");

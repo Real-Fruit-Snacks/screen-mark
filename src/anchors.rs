@@ -6,7 +6,7 @@
 //! the overlay, or a desktop that has moved on. When recording is on
 //! (Settings › Capture, off by default), the elements of the window under
 //! the pointer and of the foreground window are walked once, at capture
-//! time, on a thread of their own (`uia::Walker`), and kept here as a
+//! time, on a thread of their own (`walker::Walker`), and kept here as a
 //! [`Snapshot`]. Everything in this module is pure, so tests can feed it
 //! made-up trees.
 //!

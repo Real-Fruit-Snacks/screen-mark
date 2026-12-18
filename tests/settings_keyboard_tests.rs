@@ -357,8 +357,17 @@ fn tab_reaches_the_signing_switch_below_the_fold_and_space_turns_it_on() {
     assert!(v.focus_visible());
     press(&mut v, Mods::NONE, Named::Space);
     assert!(v.config.general.sign_saved_captures);
-    // On to the footer and round to the top: the page scrolls back up.
+    // On to the last switch, on Windows only, which Space turns on too.
     tab(&mut v);
+    if cfg!(target_os = "windows") {
+        assert_eq!(v.focused().unwrap().action, Action::ToggleUiElements);
+        let rect = v.focused().unwrap().rect.expect("scrolled into view");
+        assert!(rect.1 + rect.3 <= FOOTER_TOP, "above the footer: {rect:?}");
+        press(&mut v, Mods::NONE, Named::Space);
+        assert!(v.config.general.record_ui_elements);
+        tab(&mut v);
+    }
+    // On to the footer and round to the top: the page scrolls back up.
     assert_eq!(v.focused().unwrap().action, Action::Cancel);
     while v.focused().map(|w| w.action) != Some(Action::ScreenshotAll(false)) {
         tab(&mut v);

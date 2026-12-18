@@ -672,6 +672,35 @@ fn a_refused_window_keeps_the_frozen_pixels_says_why_and_waits() {
 }
 
 #[test]
+fn a_covered_windows_own_picture_records_no_ui_elements() {
+    use screen_mark::anchors::{Anchoring, PendingSnapshot};
+    use std::time::{Duration, Instant};
+    let walk = || {
+        let (sender, pending) = PendingSnapshot::channel(Instant::now() + Duration::from_secs(5));
+        (sender, Some(Anchoring::Walk(pending)))
+    };
+    // The picture lands: it is not the screen the walk reads, so the walk
+    // is let go of, and stops.
+    let mut o = picking_covered();
+    let (sender, anchoring) = walk();
+    o.anchoring = anchoring;
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    assert_eq!(o.land_window(Ok(large_window_picture())), Outcome::Redraw);
+    assert!(o.anchoring.is_none());
+    assert!(sender.cancelled());
+    // Refused: the frozen screen stays, and so does its walk.
+    let mut o = picking_covered();
+    let (sender, anchoring) = walk();
+    o.anchoring = anchoring;
+    o.on_cursor_moved(Point::new(60.0, 60.0));
+    o.on_mouse_down();
+    assert_eq!(o.land_window(Err(Refusal::Protected)), Outcome::Redraw);
+    assert!(o.anchoring.is_some());
+    assert!(!sender.cancelled());
+}
+
+#[test]
 fn a_picture_of_the_wrong_size_is_not_used() {
     let mut o = picking_covered();
     let before = o.screenshot.pixels.clone();

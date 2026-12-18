@@ -44,4 +44,5 @@ pub mod uia;
 pub mod update;
 pub mod upload;
 pub mod view;
+pub mod walker;
 pub mod window_detect;
