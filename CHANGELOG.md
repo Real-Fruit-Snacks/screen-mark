@@ -4,6 +4,8 @@ Changes to Screen Mark for Windows and Linux.
 
 ## [3.0.1] - 2026-12-18
 
+Fixes for scrolling capture, Retake with marks and Quit, found by running the 3.0 features by hand. 3.0.1 reads a 3.0.0 config and History as they are.
+
 ### Fixed
 
 - Scrolling capture no longer stops at the first screen on text whose lines look alike apart from a number or a word, such as a log, a numbered list or code. Those frames were dropped as fitting in more than one place; the cells that differ now decide where a frame goes, and only rows that repeat exactly are still left out.
