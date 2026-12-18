@@ -182,6 +182,52 @@ pub fn foreground() -> isize {
     }
 }
 
+/// How long a window brought forward (`bring_forward`) gets to become the
+/// foreground window.
+pub const FORWARD_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long it then gets to be drawn in front: an app that stops drawing
+/// while it is covered, as Chromium and Electron apps do, draws again.
+pub const FORWARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Bring the top-level window `handle` in front of the other windows, as a
+/// click on it would, and wait until it is the foreground window and has
+/// had time to be drawn there. False when it is gone, or Windows keeps
+/// another program in front (it lets a program bring a window forward
+/// only while the person is using that program, and flashes the window's
+/// taskbar button instead).
+#[cfg(target_os = "windows")]
+pub fn bring_forward(handle: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, IsWindow, SetForegroundWindow,
+    };
+    if handle == 0 {
+        return false;
+    }
+    let hwnd = HWND(handle as *mut core::ffi::c_void);
+    // SAFETY: plain Win32 calls; a handle that has gone stale fails them.
+    let asked = unsafe { IsWindow(hwnd).as_bool() && SetForegroundWindow(hwnd).as_bool() };
+    if !asked {
+        return false;
+    }
+    let deadline = std::time::Instant::now() + FORWARD_LIMIT;
+    // SAFETY: a plain getter.
+    while unsafe { GetForegroundWindow() } != hwnd {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::thread::sleep(FORWARD_SETTLE);
+    true
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn bring_forward(_handle: isize) -> bool {
+    false
+}
+
 /// The front-most window under the given screen-space point, as an index
 /// into `windows`. screen-mark's own windows are passed over.
 pub fn window_at_point(windows: &[DetectedWindow], screen_x: i32, screen_y: i32) -> Option<usize> {

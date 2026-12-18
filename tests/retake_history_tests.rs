@@ -206,6 +206,10 @@ impl Desktop for Fake {
         self.seen.clone()
     }
 
+    fn raise(&mut self, _: &DetectedWindow) -> bool {
+        panic!("nothing is over the app's window, so nothing comes forward")
+    }
+
     fn grab(&mut self) -> Result<CapturedScreen, String> {
         Ok(CapturedScreen {
             pixels: vec![60u8; 1600 * 900 * 4],
