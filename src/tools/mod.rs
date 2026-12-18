@@ -508,6 +508,193 @@ impl Redacted {
     }
 }
 
+/// A Pixelate box over the capture: `w` x `h` image pixels at (`x`, `y`),
+/// in cells of `bs`, the last ones in each row and column cut by its edge.
+/// A cell is drawn in the average colour of its pixels, over the window
+/// pixels that show any of them (`fill_pixels`), one after another, row by
+/// row.
+struct Cells<'a> {
+    pixels: &'a [u8],
+    width: usize,
+    redacted: &'a [Redacted],
+    bs: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+impl Cells<'_> {
+    /// The cell at (`bx`, `by`) in the box, in image pixels, far edges
+    /// exclusive.
+    fn area(&self, bx: usize, by: usize) -> (i64, i64, i64, i64) {
+        let (bw, bh) = (self.bs.min(self.w - bx), self.bs.min(self.h - by));
+        let (x, y) = (self.x + bx, self.y + by);
+        (x as i64, y as i64, (x + bw) as i64, (y + bh) as i64)
+    }
+
+    /// The cell's colour: the average of its pixels on the image, a pixel
+    /// under a Redact box counting as the box's colour. `None` for a cell
+    /// off the image, which draws nothing.
+    fn average(&self, bx: usize, by: usize) -> Option<[u8; 3]> {
+        let (x0, y0, x1, y1) = self.area(bx, by);
+        let hiding: Vec<&Redacted> = self
+            .redacted
+            .iter()
+            .filter(|r| r.x0 < x1 && x0 < r.x1 && r.y0 < y1 && y0 < r.y1)
+            .collect();
+        let (x0, x1) = (x0 as usize, (x1 as usize).min(self.width));
+        let (mut sum, mut count) = ([0u64; 3], 0u64);
+        for sy in y0 as usize..y1 as usize {
+            // The pixels of this row of the cell that are on the image.
+            let start = (sy * self.width + x0) * 4;
+            let end = ((sy * self.width + x1) * 4).min(self.pixels.len() / 4 * 4);
+            let Some(row) = self.pixels.get(start..end.max(start)) else {
+                continue;
+            };
+            for (sx, px) in (x0..).zip(row.as_chunks::<4>().0) {
+                // A redacted pixel is its box's colour.
+                let rgb = match hiding.iter().find(|r| r.covers(sx, sy)) {
+                    Some(r) => r.rgb,
+                    None => [px[0], px[1], px[2]],
+                };
+                for (s, c) in sum.iter_mut().zip(rgb) {
+                    *s += c as u64;
+                }
+                count += 1;
+            }
+        }
+        (count > 0).then(|| sum.map(|s| (s / count) as u8))
+    }
+
+    /// Every cell in view, in turn. At 1:1 or zoomed in, cells don't
+    /// share window pixels, so each is drawn once.
+    fn draw(&self, pixmap: &mut Pixmap, view: View) {
+        let bs = self.bs;
+        // Only the cells that show in the pixmap: zoomed in on a large
+        // image, a few of them.
+        let (shown_x0, shown_x1) = (
+            view.image_col(0),
+            view.image_col(pixmap.width() as i64 - 1) + 1,
+        );
+        let (shown_y0, shown_y1) = (
+            view.image_row(0),
+            view.image_row(pixmap.height() as i64 - 1) + 1,
+        );
+        let first = |shown: i64, origin: usize| (shown - origin as i64).max(0) as usize / bs * bs;
+        let mut by = first(shown_y0, self.y);
+        while by < self.h && ((self.y + by) as i64) < shown_y1 {
+            let mut bx = first(shown_x0, self.x);
+            while bx < self.w && ((self.x + bx) as i64) < shown_x1 {
+                if let Some(rgb) = self.average(bx, by) {
+                    fill_pixels(pixmap, view, self.area(bx, by), rgb);
+                }
+                bx += bs;
+            }
+            by += bs;
+        }
+    }
+
+    /// Zoomed out, one window pixel takes in many cells, and only the last
+    /// of them drawn there shows. Work out that one for each window column
+    /// and row and average it alone: the same picture as drawing every
+    /// cell, for the cost of the pixels in view, not of the whole box (a
+    /// box over a whole scrolled page is a hundred million pixels).
+    fn draw_zoomed_out(&self, pixmap: &mut Pixmap, view: View) {
+        if self.w == 0 || self.h == 0 || self.width == 0 {
+            return;
+        }
+        let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
+        let (x0, y0, x1, y1) = view.covering(
+            self.x as i64,
+            self.y as i64,
+            (self.x + self.w) as i64,
+            (self.y + self.h) as i64,
+        );
+        let (x0, x1) = (x0.clamp(0, pw), x1.clamp(0, pw));
+        let (y0, y1) = (y0.clamp(0, ph), y1.clamp(0, ph));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let rows_on_image = (self.pixels.len() / 4).div_ceil(self.width);
+        let columns: Vec<Option<usize>> = (x0..x1)
+            .map(|w| {
+                let edge = |i| view.col(i);
+                last_cell(
+                    w,
+                    view.image_col(w),
+                    edge,
+                    self.x,
+                    self.w,
+                    self.bs,
+                    self.width,
+                )
+            })
+            .collect();
+        let stride = pw as usize * 4;
+        let mut line: Vec<Option<[u8; 3]>> = vec![None; columns.len()];
+        let mut line_of = None;
+        for wy in y0..y1 {
+            let edge = |i| view.row(i);
+            let shown = view.image_row(wy);
+            let Some(by) = last_cell(wy, shown, edge, self.y, self.h, self.bs, rows_on_image)
+            else {
+                continue;
+            };
+            if line_of != Some(by) {
+                let mut last: Option<(usize, Option<[u8; 3]>)> = None;
+                for (out, column) in line.iter_mut().zip(&columns) {
+                    *out = column.and_then(|bx| match last {
+                        Some((b, rgb)) if b == bx => rgb,
+                        _ => {
+                            let rgb = self.average(bx, by);
+                            last = Some((bx, rgb));
+                            rgb
+                        }
+                    });
+                }
+                line_of = Some(by);
+            }
+            let start = wy as usize * stride + x0 as usize * 4;
+            let row = &mut pixmap.data_mut()[start..start + line.len() * 4];
+            for (px, rgb) in row.as_chunks_mut::<4>().0.iter_mut().zip(&line) {
+                if let Some([r, g, b]) = *rgb {
+                    *px = [r, g, b, 255];
+                }
+            }
+        }
+    }
+}
+
+/// Of the cells `bs` long that split `len` image pixels from `origin`,
+/// the one (its offset from `origin`) drawn last over window column (or
+/// row) `w`, which shows image pixel `shown`; `edge` is `View::col` (or
+/// `row`). Cells are drawn in order, each over the window pixels from
+/// `edge` of its first pixel to `edge` of its last, inclusive, when
+/// zoomed out (`View::covering`). Cells from `limit` on are off the image
+/// and draw nothing. `None` when no cell that draws reaches `w`.
+fn last_cell(
+    w: i64,
+    shown: i64,
+    edge: impl Fn(i64) -> i64,
+    origin: usize,
+    len: usize,
+    bs: usize,
+    limit: usize,
+) -> Option<usize> {
+    if len == 0 || origin >= limit {
+        return None;
+    }
+    // The last cell starting at or before `shown` starts at or before `w`
+    // (`edge` never decreases); the next one starts after it. Of the
+    // cells that draw, the last is the one holding the image's last pixel.
+    let last_starting = (shown - origin as i64).clamp(0, len as i64 - 1) as usize / bs * bs;
+    let last_drawing = (len - 1).min(limit - 1 - origin) / bs * bs;
+    let cell = last_starting.min(last_drawing);
+    let end = origin + cell + bs.min(len - cell) - 1;
+    (edge(origin as i64 + cell as i64) <= w && w <= edge(end as i64)).then_some(cell)
+}
+
 /// The whole pixels a Redact box hides, as `(x0, y0, x1, y1)` with the far
 /// edges exclusive: its edges rounded outwards, as it is drawn. `None` for
 /// anything but a Redact box.
@@ -903,81 +1090,22 @@ fn render_with(
                 None => return,
             };
 
-            let bs = (*block_size).max(1) as usize;
             // Shrink the region when the origin is clamped to 0 so the pixelated
             // area matches the annotation rect instead of extending right/down.
-            let rw = (size.width + top_left.x.min(0.0)).max(0.0) as usize;
-            let rh = (size.height + top_left.y.min(0.0)).max(0.0) as usize;
-            let rx = top_left.x.max(0.0) as usize;
-            let ry = top_left.y.max(0.0) as usize;
-            // Only the cells that show in the pixmap: zoomed in on a large
-            // image, a few of them.
-            let (shown_x0, shown_x1) = (
-                view.image_col(0),
-                view.image_col(pixmap.width() as i64 - 1) + 1,
-            );
-            let (shown_y0, shown_y1) = (
-                view.image_row(0),
-                view.image_row(pixmap.height() as i64 - 1) + 1,
-            );
-            let first =
-                |shown: i64, origin: usize| (shown - origin as i64).max(0) as usize / bs * bs;
-
-            let mut by = first(shown_y0, ry);
-            while by < rh && ((ry + by) as i64) < shown_y1 {
-                let bh = bs.min(rh - by);
-                let mut bx = first(shown_x0, rx);
-                while bx < rw && ((rx + bx) as i64) < shown_x1 {
-                    let bw = bs.min(rw - bx);
-                    let px_x = rx + bx;
-                    let px_y = ry + by;
-
-                    // Average source pixels in this block
-                    let mut sum_r: u64 = 0;
-                    let mut sum_g: u64 = 0;
-                    let mut sum_b: u64 = 0;
-                    let mut count: u64 = 0;
-
-                    for row in 0..bh {
-                        for col in 0..bw {
-                            let sx = px_x + col;
-                            let sy = px_y + row;
-                            if sx < src_width {
-                                let si = (sy * src_width + sx) * 4;
-                                if si + 3 < src_pixels.len() {
-                                    // A redacted pixel is its box's colour.
-                                    let rgb = match redacted.iter().find(|r| r.covers(sx, sy)) {
-                                        Some(r) => r.rgb,
-                                        None => {
-                                            [src_pixels[si], src_pixels[si + 1], src_pixels[si + 2]]
-                                        }
-                                    };
-                                    sum_r += rgb[0] as u64;
-                                    sum_g += rgb[1] as u64;
-                                    sum_b += rgb[2] as u64;
-                                    count += 1;
-                                }
-                            }
-                        }
-                    }
-
-                    if let (Some(avg_r), Some(avg_g), Some(avg_b)) = (
-                        sum_r.checked_div(count),
-                        sum_g.checked_div(count),
-                        sum_b.checked_div(count),
-                    ) {
-                        let cell = (
-                            px_x as i64,
-                            px_y as i64,
-                            (px_x + bw) as i64,
-                            (px_y + bh) as i64,
-                        );
-                        fill_pixels(pixmap, view, cell, [avg_r as u8, avg_g as u8, avg_b as u8]);
-                    }
-
-                    bx += bs;
-                }
-                by += bs;
+            let cells = Cells {
+                pixels: src_pixels,
+                width: src_width,
+                redacted,
+                bs: (*block_size).max(1) as usize,
+                x: top_left.x.max(0.0) as usize,
+                y: top_left.y.max(0.0) as usize,
+                w: (size.width + top_left.x.min(0.0)).max(0.0) as usize,
+                h: (size.height + top_left.y.min(0.0)).max(0.0) as usize,
+            };
+            if view.zoom.is_finite() && view.zoom > 0.0 && view.zoom < 1.0 {
+                cells.draw_zoomed_out(pixmap, view);
+            } else {
+                cells.draw(pixmap, view);
             }
         }
         Annotation::RoundedRect {
