@@ -26,6 +26,10 @@ sign_saved_captures = false   # sign the PNG, WebP and BMP files you save; every
 check_for_secrets = true      # before Copy, Save, Pin, Upload or Send in the overlay, read the capture
                               # and warn about keys, tokens, passwords, card numbers and email addresses.
                               # See USAGE.md#checking-for-secrets
+record_ui_elements = false    # Windows only: at each region or window capture, read the UI elements of the
+                              # window under the pointer and the one in front, and keep the ones your marks
+                              # point at, names included, in History on this computer only.
+                              # See USAGE.md#recording-ui-elements
 
 [hotkey]                      # global; "" leaves one unbound
 region = "Ctrl+Shift+S"       # was `capture` in 2.0; that name still works
@@ -68,7 +72,7 @@ name = ""
 
 ## Logs
 
-The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data, text OCR read or what the check for secrets matched (only how many and what kind), starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
+The log is `%LocalAppData%\screen-mark\screen-mark.log` (Windows), `~/.local/share/screen-mark/screen-mark.log` (Linux), or `screen-mark.log` in `SCREEN_MARK_HOME`. When a capture can't start, the popup says why and a click on it shows the file. It holds messages and file paths, never image data, text OCR read, what the check for secrets matched (only how many and what kind) or the names of recorded UI elements (only how many), starts afresh at 1 MB, and keeps the one before as `.old`. `RUST_LOG=debug` makes it say more.
 
 ## Secret Check Notice
 
@@ -89,5 +93,6 @@ With `sign_saved_captures` on, the first signed save makes a key: `signing-key.p
 - `src/scan.rs` — finds keys, tokens, passwords, card numbers and email addresses in OCR's words.
 - `src/update/` — Ed25519-signed release updater.
 - `src/signing.rs` — signed captures and `screen-mark verify`; the format is in [SIGNING.md](SIGNING.md).
+- `src/anchors.rs`, `src/walker.rs` — UI elements recorded with a capture: the walk on a UI Automation thread of its own (`src/uia.rs`, which also scrolls other apps), and which element each mark points at.
 - `src/scroll_session.rs` — a scrolling capture: grabbing, automatic scrolling and where its windows go, with `stitch.rs` (lining frames up), `scroll_input.rs` (scrolling other apps), `scroll_frame.rs` (the frame and controls) and `scrolling_app.rs` (the app's side).
 - `docs/` — the [project website](https://real-fruit-snacks.github.io/screen-mark/), deployed by `pages.yml` on every push to `main` (`.gitlab-ci.yml` mirrors it for air-gapped hosting).
