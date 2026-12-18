@@ -29,6 +29,9 @@ pub struct Layout {
     pub canvas: Selection,
     /// The image's annotations, as they are.
     pub annotations: Vec<Annotation>,
+    /// The UI elements recorded with it, for a History capture that kept
+    /// them (see `anchors`).
+    pub anchors: Option<crate::anchors::Snapshot>,
     /// How it is first shown on a `screen_w` x `screen_h` screen: in the
     /// middle, zoomed out to fit when it is bigger.
     pub view: View,
@@ -65,6 +68,7 @@ pub fn lay_out(image: Editable, screen_w: u32, screen_h: u32, rgb: (u8, u8, u8))
             height: height as f32,
         },
         annotations: image.annotations,
+        anchors: image.anchors,
         view: View::fit((width, height), (screen_w.max(1), screen_h.max(1))),
     }
 }
@@ -95,6 +99,7 @@ pub fn open(
     overlay.canvas = Some(layout.canvas);
     overlay.selection = Some(layout.canvas);
     overlay.annotations = layout.annotations;
+    overlay.anchoring = layout.anchors.map(crate::anchors::Anchoring::Stored);
     overlay.sync_step_counter();
     overlay.finish_on_release = false;
     // Scrolling capture grabs the screen, so it has no place here.
@@ -124,6 +129,7 @@ pub fn open_file(path: &Path) -> Result<Editable, String> {
         pixels: image.into_raw(),
         width,
         height,
+        anchors: None,
         annotations: Vec::new(),
     })
 }
@@ -146,6 +152,7 @@ pub fn from_clipboard() -> Result<Editable, String> {
         pixels: image.bytes.into_owned(),
         width,
         height,
+        anchors: None,
         annotations: Vec::new(),
     })
 }

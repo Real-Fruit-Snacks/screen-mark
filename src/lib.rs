@@ -1,5 +1,6 @@
 pub mod access;
 pub mod actions;
+pub mod anchors;
 pub mod autostart;
 pub mod budget;
 pub mod capture;
