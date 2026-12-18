@@ -102,7 +102,13 @@ windows = { version = "0.58", features = [
     "Win32_System_WinRT",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
+    # UI element anchors (src/uia.rs): event handlers that say a window
+    # changed while its elements were read.
+    "implement",
 ] }
+# `implement` expands to paths in windows-core; the same version windows
+# already uses, so it adds no package.
+windows-core = "0.58"
 
 # Screen readers (src/access.rs): Settings and History described to UI
 # Automation, which Narrator, NVDA and JAWS read.

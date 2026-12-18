@@ -64,6 +64,14 @@ const SECRET_NOTE: &str = "Before Copy, Save, Pin, Upload or Send, text recognit
     card number or email address. The screenshot hotkeys, Copy as soon as a region is \
     drawn, the command line and History aren't checked.";
 
+/// What Settings says beside the switch that records UI elements, and what a
+/// screen reader hears with it. Windows only: elsewhere there is no switch.
+const UI_ELEMENTS_NOTE: &str = "At each region or window capture, Screen Mark reads which \
+    buttons, fields and lists are in the window under the pointer and the window you were \
+    using, and History keeps the ones your arrows, boxes and step markers point at, names \
+    included, on this computer only. A capture with a Redact box keeps none, and one with \
+    a Pixelate box keeps no names.";
+
 /// Color choices available in settings (name, R, G, B).
 const COLOR_CHOICES: &[(&str, u8, u8, u8)] = &[
     ("red", 0xff, 0x5c, 0x6c),
@@ -113,6 +121,7 @@ pub enum Action {
     ToggleAskWhere,
     ToggleSigning,
     ToggleSecretCheck,
+    ToggleUiElements,
     BrowseDir,
     DefaultDir,
     BrowseUpdateDir,
@@ -574,6 +583,7 @@ impl SettingsView {
             Action::ToggleCopyAlsoSaves => g.copy_also_saves = !g.copy_also_saves,
             Action::ToggleSigning => g.sign_saved_captures = !g.sign_saved_captures,
             Action::ToggleSecretCheck => g.check_for_secrets = !g.check_for_secrets,
+            Action::ToggleUiElements => g.record_ui_elements = !g.record_ui_elements,
             Action::ToggleAskWhere => {
                 let now = self.config.ask_where_to_save();
                 self.config.general.ask_where_to_save = Some(!now);
@@ -1436,6 +1446,24 @@ impl SettingsView {
             label(p, LEFT, y, &line, 12.0, crate::theme::text_muted());
             y += 16.0;
         }
+        if cfg!(target_os = "windows") {
+            y += 18.0;
+            section(p, y, "UI elements");
+            y += 22.0;
+            let record = self.config.general.record_ui_elements;
+            self.checkbox(
+                p,
+                y,
+                "Record UI elements with my captures",
+                record,
+                Action::ToggleUiElements,
+            );
+            y += 28.0;
+            for line in wrap(UI_ELEMENTS_NOTE, 12.0, WIN_W as f32 - LEFT * 2.0) {
+                label(p, LEFT, y, &line, 12.0, crate::theme::text_muted());
+                y += 16.0;
+            }
+        }
         y
     }
 
@@ -1915,6 +1943,7 @@ fn spoken_label(action: Action, drawn: &str) -> String {
         Action::ToggleToolbar(_) => format!("Show {drawn} on the toolbar"),
         Action::ToggleSigning => format!("{drawn}. {SIGNING_NOTE}"),
         Action::ToggleSecretCheck => format!("{drawn}. {SECRET_NOTE}"),
+        Action::ToggleUiElements => format!("{drawn}. {UI_ELEMENTS_NOTE}"),
         _ => drawn.to_string(),
     }
 }
