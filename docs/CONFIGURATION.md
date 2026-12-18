@@ -28,8 +28,8 @@ check_for_secrets = true      # before Copy, Save, Pin, Upload or Send in the ov
                               # See USAGE.md#checking-for-secrets
 record_ui_elements = false    # Windows only: at each region or window capture, read the UI elements of the
                               # window under the pointer and the one in front, and keep the ones your marks
-                              # point at, names included, in History on this computer only.
-                              # See USAGE.md#recording-ui-elements
+                              # point at, names included, in History on this computer only, so Retake with
+                              # marks can move the marks with them. See USAGE.md#recording-ui-elements
 
 [hotkey]                      # global; "" leaves one unbound
 region = "Ctrl+Shift+S"       # was `capture` in 2.0; that name still works
