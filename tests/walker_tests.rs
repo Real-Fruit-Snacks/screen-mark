@@ -383,3 +383,21 @@ fn a_retake_walks_the_one_window_it_names_and_never_ours() {
 fn nothing_walks_off_windows() {
     assert_eq!(Walker::start().err(), Some(UiaError::Unsupported));
 }
+
+#[test]
+fn a_retake_reads_the_windows_it_names_through_the_walker_it_is_given() {
+    use screen_mark::retake::{Desktop, System};
+    let fake = Fake::default();
+    let log = fake.log.clone();
+    let walker = Walker::spawn(move || Ok(fake)).unwrap();
+    let mut desktop = System::new(Some(walker));
+    let snapshot = desktop
+        .walk(Rect::new(0, 0, 900, 200), &windows(), &[0, 2])
+        .wait()
+        .expect("in time");
+    // One window for each on screen, in order, and the two it names read.
+    assert_eq!(snapshot.windows.len(), 3);
+    assert_eq!(snapshot.elements.len(), 4);
+    assert!(snapshot.elements.iter().all(|e| e.window != 1));
+    assert_eq!(log.count("read"), 2);
+}

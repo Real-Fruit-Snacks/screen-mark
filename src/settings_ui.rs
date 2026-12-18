@@ -69,8 +69,8 @@ const SECRET_NOTE: &str = "Before Copy, Save, Pin, Upload or Send, text recognit
 const UI_ELEMENTS_NOTE: &str = "At each region or window capture, Screen Mark reads which \
     buttons, fields and lists are in the window under the pointer and the window you were \
     using, and History keeps the ones your arrows, boxes and step markers point at, names \
-    included, on this computer only. A capture with a Redact box keeps none, and one with \
-    a Pixelate box keeps no names.";
+    included, on this computer only, so Retake with marks can move the marks with them. A \
+    capture with a Redact box keeps none, and one with a Pixelate box keeps no names.";
 
 /// Color choices available in settings (name, R, G, B).
 const COLOR_CHOICES: &[(&str, u8, u8, u8)] = &[

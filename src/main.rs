@@ -1170,7 +1170,11 @@ impl App {
         tracing::info!("Retake with marks started");
         let tx = self.retakes_tx.clone();
         let wake = self.waker();
+        // The walker recording uses, or one of the retake's own when
+        // recording is off: started now, so it is ready by the grab.
+        let walker = self.walker.clone();
         std::thread::spawn(move || {
+            let mut desktop = screen_mark::retake::System::new(walker);
             // Let the tray menu, History and any popup leave the screen.
             std::thread::sleep(TRAY_MENU_CLOSE_DELAY);
             let result = entry
@@ -1180,7 +1184,7 @@ impl App {
                     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                         return Err("cancelled".to_string());
                     }
-                    screen_mark::retake::take_entry(&png, &mut screen_mark::retake::System)
+                    screen_mark::retake::take_entry(&png, &mut desktop)
                 });
             let _ = tx.send((id, result));
             wake();
@@ -3285,7 +3289,7 @@ fn run_cli_reshoot(folder: &std::path::Path, ci: bool) {
         eprintln!("[x] {why}.");
         std::process::exit(reshoot::EXIT_NO_DESKTOP);
     }
-    let mut desktop = screen_mark::retake::System;
+    let mut desktop = screen_mark::retake::System::new(None);
     let mut recognize = screen_mark::ocr::recognize;
     let report = match reshoot::run(folder, &mut desktop, &mut recognize) {
         Ok(report) => report,
