@@ -133,6 +133,22 @@ With *Sign the files I save* on in Settings › Capture, every PNG, WebP or BMP 
 
 It's off by default because every signed file carries the same public key, so the signed files you share can be linked to each other. The record leaves out what Redact boxes cover, just as History does. [SIGNING.md](SIGNING.md) covers what a signature proves, the key, and the format, with a script that checks a file without screen-mark.
 
+## Recording UI Elements
+
+*Record UI elements with my captures* in Settings › Capture (`record_ui_elements = true` under `[general]` in `config.toml`) is off by default, and Windows only. When it is on, each region or window capture reads which buttons, fields, lists and other UI elements are in the window under the pointer and the window you were using, right after the screen is grabbed and before the overlay shows: for each one its name, its kind, the ID the app gave it, and where it was. Nothing uses them yet: they are kept for retaking a capture with its marks, which isn't built yet.
+
+What History keeps: when a capture with marks is kept in History, only the elements its marks point at are kept with it. An arrow points at the element under its head and a step marker at the one under its centre; a rectangle, ellipse or highlight drawn around an element points at it. Text, Pencil, Line, Measurement and Spotlight marks point at nothing. With them go the program and kind of window they were in (the program's file name and the window's class, never its title) and where the capture was in that window. The marks are matched to elements again each time the capture is saved: a mark moved in *Mark up* keeps an element only while it still points at one that was kept.
+
+Element names can hold anything the app shows, including text outside the selection: a list item's name can be a whole line. They are kept in History on this computer only, never in a saved file, the clipboard, an upload, Send, a signature or the log. An element the selection's edge cuts through keeps no name. A capture with a Redact box keeps no elements and no window at all, since an element's size gives away the width of the text it hides and its program says which app it was; one with a Pixelate box keeps no names.
+
+What it can't record:
+
+- A window that changed while it was read (something in it was added or removed, scrolled or moved) keeps nothing; the other window keeps its part. Reading takes up to 1.5 seconds, while you already mark up. Copy and Save don't wait for it, and History waits for it a moment longer.
+- A capture of an open menu usually loses the menu's elements: the overlay takes the focus, and the app closes the menu.
+- Live web pages often get no elements. A page that changes by itself (an animation, a ticker, a page still loading) changes while it is read, and a browser window whose page no accessibility tool has read before gives only its frame the first time, then fills in.
+- Screen Mark's own windows and windows that aren't responding are never read. Scrolling captures, a covered window's capture taken from its own picture, and images opened in the editor record nothing.
+- A History entry with elements still opens in 2.5.x, which ignores them; marking it up there and keeping it again drops them.
+
 ## Send
 
 Send hands the capture to a command of your own: an upload script, a copy to a share, a chat tool's command line. Set `command` under `[send]` and a Send button appears on the toolbar (give it a key in Settings › Keys):
@@ -265,3 +281,4 @@ cargo test --offline
 - Linux: `screen-mark capture --clipboard` loses the image when the command exits, because X11 clipboards live in the owning process. The tray app's clipboard is fine.
 - Scrolling capture is new in 3.0, and so far has only been run against made-up frames and a made-up scroller in tests: grabbing a real screen, the mouse wheel and UI Automation scrolling real apps, the frame and controls staying out of focus, and placing them on monitors with different scale factors haven't been tried by hand yet, and neither has any of it on X11. On Wayland it isn't offered (no button, tray item or hotkey); `capture --scroll` says why and exits with 1.
 - Signed captures are new in 3.0. A signature survives only a byte-for-byte copy: an image editor, a chat app or a website that re-saves the picture, even losslessly, usually drops it, and a renamed WebP or BMP needs its `.screen-mark-signature.json` renamed with it.
+- Recording UI elements is new in 3.0 and off by default. Reading real windows has been tried on one Windows 11 machine with a test program (File Explorer, Edge, Electron apps), not yet from the overlay by hand, and not on WPF or WinUI apps, a captured open menu, or monitors with different scale factors.
