@@ -238,9 +238,10 @@ impl Session {
         limit: impl Fn(u32) -> u32,
         now: Instant,
     ) -> Result<Self, SessionError> {
+        let pointer = pointer_row(grabber.as_ref());
         let shot = grabber.grab()?;
         let (width, height) = (shot.width, shot.height);
-        let stitcher = Stitcher::new(Frame::of(shot)?, limit(width))?;
+        let stitcher = Stitcher::new(Frame::of(shot)?.with_pointer(pointer), limit(width))?;
         Ok(Self {
             grabber,
             stitcher,
@@ -334,8 +335,9 @@ impl Session {
 
     fn manual(&mut self, now: Instant) -> Result<(), SessionError> {
         self.next = now + GRAB_EVERY;
+        let pointer = pointer_row(self.grabber.as_ref());
         let shot = self.grabber.grab()?;
-        let step = self.stitcher.push(Frame::of(shot)?)?;
+        let step = self.stitcher.push(Frame::of(shot)?.with_pointer(pointer))?;
         match step {
             stitch::Step::Unchanged => {
                 if now.duration_since(self.active_at) >= IDLE_TIMEOUT {
@@ -385,8 +387,9 @@ impl Session {
             return Ok(());
         };
 
+        let pointer = pointer_row(self.grabber.as_ref());
         let shot = self.grabber.grab()?;
-        let frame = Frame::of(shot)?;
+        let frame = Frame::of(shot)?.with_pointer(pointer);
         let still = stitch::same_view(Frame::new(last, w, h)?, frame);
         let moved = !stitch::same_view(Frame::new(before, w, h)?, frame);
         let waited = now.duration_since(*since);
@@ -428,6 +431,16 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// The row of the area the pointer is on, if it is level with the area.
+/// Only its height counts: a list lights up the whole line under the
+/// pointer, past the area's sides too.
+fn pointer_row(grabber: &dyn RegionGrabber) -> Option<u32> {
+    let area = grabber.rect();
+    let (_, y) = grabber.pointer()?;
+    let row = y.checked_sub(area.y)?;
+    (0..area.h as i32).contains(&row).then_some(row as u32)
 }
 
 /// After a step moved the content `rows` rows, size the next one to move

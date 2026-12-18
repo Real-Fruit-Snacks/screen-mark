@@ -36,7 +36,16 @@
 //! - The columns near the left and right edges are left out (a window's
 //!   scrollbar sits there, and its thumb moves at its own speed), and a row
 //!   still matches with a few changed cells (a caret, a spinner, a pane's
-//!   own scrollbar), and a frame with a few changed rows.
+//!   own scrollbar), and a frame with a few changed rows, or with one or two
+//!   bands of changed rows: something over the content at one place on
+//!   screen, as the line under the pointer lit up while the view scrolls
+//!   under it, or a tooltip.
+//! - Many lists light up the line under the pointer, and the pointer stays
+//!   put on screen while the view scrolls under it. A frame says which row
+//!   the pointer is on. A band there is the frame's own lit line, and what
+//!   is stitched stays; a band elsewhere is a line that was lit when an
+//!   earlier frame was taken, and the frame's rows replace it. A lit line
+//!   that moved because the pointer did is not a scroll.
 //! - Rows that stay put at the top and bottom while the rest moves are a
 //!   sticky header and footer. The first frame placed after the first one
 //!   fixes them: the header comes from the first frame, the footer from the
@@ -61,7 +70,10 @@
 //! What it can't do: content that scrolls by a fraction of a pixel (it
 //! lines frames up to whole rows), an animation bigger than a few cells
 //! across, and a blank stretch taller than the region, which leaves nothing
-//! to line up with.
+//! to line up with. A line lit under the pointer stays lit where no other
+//! frame showed it: at the top, when the pointer was over it as the capture
+//! started and it scrolled out of view at once, and in the last rows, as it
+//! was on screen at the end.
 
 use crate::capture::CapturedScreen;
 
@@ -81,6 +93,9 @@ const TOLERANCE_PER_PIXEL: u32 = 40;
 /// of them may differ.
 const SAMPLES: usize = 8;
 const SAMPLE_MISSES: usize = 2;
+/// A band of rows that don't line up is at most this share of the rows
+/// compared (one in six), and a frame has two bands at most.
+const BAND_SHARE: usize = 6;
 /// Of several places that fit, every one but the winner must have this many
 /// changed cells more than twice the winner's rate over as many rows: a
 /// margin over noise.
@@ -94,6 +109,8 @@ pub struct Frame<'a> {
     pixels: &'a [u8],
     width: u32,
     height: u32,
+    /// The row the pointer is on, if it is over the frame's rows.
+    pointer: Option<u32>,
 }
 
 impl<'a> Frame<'a> {
@@ -105,7 +122,19 @@ impl<'a> Frame<'a> {
             pixels,
             width,
             height,
+            pointer: None,
         })
+    }
+
+    /// The same frame, with the row the pointer is on: `None` when it isn't
+    /// over the frame's rows or isn't known. Many lists light up the line
+    /// under the pointer, and the pointer stays put on screen while the view
+    /// scrolls under it.
+    pub fn with_pointer(self, row: Option<u32>) -> Self {
+        Self {
+            pointer: row.filter(|&r| r < self.height),
+            ..self
+        }
     }
 
     /// A region grab as a frame.
@@ -205,8 +234,9 @@ pub struct Stitched {
 }
 
 /// Whether two frames show the same view, small changed areas (a caret, a
-/// spinner) aside, by the same rule the stitcher uses for `Step::Unchanged`.
-/// For waiting until a scrolled view settles.
+/// spinner, the line under either frame's pointer) aside, by the same rule
+/// the stitcher uses for `Step::Unchanged`. For waiting until a scrolled
+/// view settles.
 pub fn same_view(a: Frame<'_>, b: Frame<'_>) -> bool {
     if (a.width, a.height) != (b.width, b.height) {
         return false;
@@ -219,7 +249,7 @@ pub fn same_view(a: Frame<'_>, b: Frame<'_>) -> bool {
     let mut rb = Rows::new(grid.blocks);
     grid.measure(a, &mut ra);
     grid.measure(b, &mut rb);
-    grid.in_place(&ra, &rb).unchanged
+    grid.in_place(&ra, &rb, [a.pointer, b.pointer]).unchanged
 }
 
 /// A scrolling-capture session. See the module comment.
@@ -247,6 +277,8 @@ pub struct Stitcher {
     /// row (negative above the first frame).
     reference: Rows,
     at: i64,
+    /// The row the pointer was on in the last frame placed.
+    pointer: Option<u32>,
     /// Scratch for the frame being placed.
     incoming: Rows,
     detail: Vec<u32>,
@@ -287,6 +319,7 @@ impl Stitcher {
             footer: Vec::new(),
             reference,
             at: 0,
+            pointer: first.pointer,
             incoming: Rows::new(grid.blocks),
             detail: Vec::new(),
             full: false,
@@ -319,7 +352,7 @@ impl Stitcher {
         }
         let mut incoming = std::mem::take(&mut self.incoming);
         self.grid.measure(frame, &mut incoming);
-        let step = match self.locate(&incoming) {
+        let step = match self.locate(&incoming, frame.pointer) {
             Found::Unchanged => {
                 self.missing = None;
                 Step::Unchanged
@@ -331,10 +364,16 @@ impl Stitcher {
                     _ => Step::NoOverlap,
                 }
             }
-            Found::At { p, top, bottom } => {
-                let step = self.place(frame, &incoming, p, top, bottom);
+            Found::At {
+                p,
+                top,
+                bottom,
+                bands,
+            } => {
+                let step = self.place(frame, &incoming, p, (top, bottom), bands);
                 std::mem::swap(&mut self.reference, &mut incoming);
                 self.at = p;
+                self.pointer = frame.pointer;
                 self.missing = None;
                 step
             }
@@ -376,10 +415,13 @@ impl Stitcher {
         self.width as usize * 4
     }
 
-    /// Where the frame goes: the canvas row of its first row.
-    fn locate(&mut self, new: &Rows) -> Found {
+    /// Where the frame goes: the canvas row of its first row. `pointer` is
+    /// the row the pointer is on in it.
+    fn locate(&mut self, new: &Rows, pointer: Option<u32>) -> Found {
         let h = self.height as usize;
-        let still = self.grid.in_place(&self.reference, new);
+        let still = self
+            .grid
+            .in_place(&self.reference, new, [self.pointer, pointer]);
         if still.unchanged {
             return Found::Unchanged;
         }
@@ -425,8 +467,13 @@ impl Stitcher {
             choice => choice,
         };
         match choice {
-            Choice::One(p) if p == self.at => Found::Unchanged,
-            Choice::One(p) => Found::At { p, top, bottom },
+            Choice::One(c) if c.p == self.at => Found::Unchanged,
+            Choice::One(c) => Found::At {
+                p: c.p,
+                top,
+                bottom,
+                bands: c.bands,
+            },
             Choice::Many => Found::Lost(Shortfall::Ambiguous),
             Choice::None => Found::Lost(Shortfall::NoOverlap),
         }
@@ -482,8 +529,10 @@ impl Stitcher {
             }
         }
 
+        // A few rows may differ anywhere, and the rows of up to two bands
+        // besides.
         let allowed = ((y1 - y0) / 25).max(2);
-        let mut mismatched = 0;
+        let mut runs = Runs::new((y1 - y0) / BAND_SHARE);
         let mut lined_up = 0;
         let mut next_detail = d0;
         for y in y0..y1 {
@@ -492,15 +541,16 @@ impl Stitcher {
                 next_detail += 1;
             }
             if self.grid.mismatch(new.row(y), canvas_row(y)) {
-                mismatched += 1;
-                if mismatched > allowed {
+                runs.add(y);
+                if runs.scattered() > allowed {
                     return None;
                 }
             } else if is_detail {
                 lined_up += 1;
             }
         }
-        if lined_up < MIN_DETAIL {
+        let (bands, mismatched) = runs.finish();
+        if lined_up < MIN_DETAIL || mismatched > allowed {
             return None;
         }
         Some(Candidate {
@@ -508,6 +558,7 @@ impl Stitcher {
             rows: (y0, y1),
             details,
             mismatched,
+            bands,
         })
     }
 
@@ -533,50 +584,55 @@ impl Stitcher {
             return Choice::None;
         };
         if rest.is_empty() {
-            return Choice::One(first.p);
+            return Choice::One(**first);
         }
         // Rows that differ in a few cells match, so a caret or a spinner
         // doesn't break a match. Lines that only look alike match that way
         // too, at every place their text repeats; at the wrong places their
         // numbers or words differ beyond the tolerance, at the right one
         // nothing does.
-        let changed: Vec<(i64, u64, u64)> = picks
+        //
+        // A row in a band counts as one changed cell: whatever is over the
+        // content there changed most of the row, but it is one thing. Where
+        // that leaves more than one place (lines that differ only in a few
+        // cells, and a band at the right place), the bands are left out of
+        // those places: lines that only look alike still differ outside
+        // them, and at the right place nothing does.
+        let changed: Vec<Changed> = picks.iter().map(|c| self.changed_cells(new, c)).collect();
+        let counted: Vec<(u64, u64)> = changed
             .iter()
-            .map(|c| {
-                let (cells, rows) = self.changed_cells(new, c);
-                (c.p, cells, rows)
-            })
+            .map(|c| (c.cells + c.banded, c.rows))
             .collect();
-        let (p, cells, rows) = *changed
+        let near = clearly_fewest(&counted);
+        if let [one] = near[..] {
+            return Choice::One(*picks[one]);
+        }
+        let left_out: Vec<(u64, u64)> = near
             .iter()
-            .min_by(|a, b| (a.1 * b.2).cmp(&(b.1 * a.2)))
-            .expect("two places or more");
-        // Every other place has at least twice the winner's changed cells
-        // per row, and a few more than that.
-        let clearly = changed
-            .iter()
-            .filter(|o| o.0 != p)
-            .all(|&(_, o_cells, o_rows)| {
-                o_cells * rows >= 2 * cells * o_rows + CLEARLY_MORE * rows
-            });
-        if clearly {
-            Choice::One(p)
-        } else {
-            Choice::Many
+            .map(|&i| (changed[i].cells, changed[i].rows - changed[i].banded))
+            .collect();
+        match clearly_fewest(&left_out)[..] {
+            [one] => Choice::One(*picks[near[one]]),
+            _ => Choice::Many,
         }
     }
 
     /// Cells of the frame's rows that differ from the canvas beyond the
-    /// tolerance where `c` puts them, and how many rows that counts over.
-    fn changed_cells(&self, new: &Rows, c: &Candidate) -> (u64, u64) {
+    /// tolerance where `c` puts them, outside its bands.
+    fn changed_cells(&self, new: &Rows, c: &Candidate) -> Changed {
         let (y0, y1) = c.rows;
         let cells = (y0..y1)
+            .filter(|&y| !c.bands.iter().any(|b| b.holds(y)))
             .map(|y| {
                 let row = self.canvas_rows.row((c.p + y as i64) as usize);
                 self.grid.changed(new.row(y), row) as u64
             })
             .sum();
-        (cells, (y1 - y0) as u64)
+        Changed {
+            cells,
+            banded: c.bands.iter().map(|b| b.height as u64).sum(),
+            rows: (y1 - y0) as u64,
+        }
     }
 
     /// Of neighbouring offsets (one place seen a row off), the one with the
@@ -610,11 +666,20 @@ impl Stitcher {
         pick
     }
 
-    /// Put a frame that lined up at canvas row `p`. `top` and `bottom` are
-    /// the rows that stayed put between it and the last frame placed.
-    fn place(&mut self, frame: Frame<'_>, new: &Rows, p: i64, top: usize, bottom: usize) -> Step {
+    /// Put a frame that lined up at canvas row `p`, with `bands` of rows
+    /// that didn't. `stayed` holds the rows that stayed put at the top and
+    /// bottom between it and the last frame placed.
+    fn place(
+        &mut self,
+        frame: Frame<'_>,
+        new: &Rows,
+        p: i64,
+        stayed: (usize, usize),
+        bands: [Band; 2],
+    ) -> Step {
         let h = self.height as usize;
         let stride = self.row_bytes();
+        let (top, bottom) = stayed;
         if self.bands.is_none() {
             // The first frame placed after the first one: what stayed put at
             // the top and bottom of both is a header and footer. The canvas
@@ -625,6 +690,7 @@ impl Stitcher {
             self.footer = self.canvas[0].split_off(keep * stride);
             self.canvas_rows.truncate(keep);
         }
+        self.repair(frame, new, p, bands);
         let (_, footer_rows) = self.bands.unwrap_or((0, 0));
         let end = self.canvas_rows.len() as i64;
         let bottom_row = p + (h - footer_rows) as i64;
@@ -653,6 +719,47 @@ impl Stitcher {
         }
     }
 
+    /// Rows in a band differ between the frame at canvas row `p` and what
+    /// is stitched, most often because a line was lit under the pointer in
+    /// one of them. A band under the pointer now is the frame's own lit
+    /// line, and what is stitched stays. Elsewhere it is a line lit when an
+    /// earlier frame was taken, and the frame shows it as it is. (A
+    /// lit line cut by the end of what is stitched, its pointer row among
+    /// the rows the frame adds, is taken lit; the next frame shows it unlit
+    /// and is taken in turn.)
+    fn repair(&mut self, frame: Frame<'_>, new: &Rows, p: i64, bands: [Band; 2]) {
+        let stride = self.row_bytes();
+        let content = self.content_top as i64..self.canvas_rows.len() as i64;
+        for band in bands {
+            if band.height == 0 || frame.pointer.is_some_and(|r| band.under(r as usize)) {
+                continue;
+            }
+            for y in band.start..band.start + band.height {
+                let c = p + y as i64;
+                if !content.contains(&c) {
+                    continue;
+                }
+                if let Some(row) = self.canvas_row_mut(c as usize) {
+                    row.copy_from_slice(&frame.pixels[y * stride..(y + 1) * stride]);
+                    self.canvas_rows.set(c as usize, new, y);
+                }
+            }
+        }
+    }
+
+    /// The pixels of canvas row `c`.
+    fn canvas_row_mut(&mut self, mut c: usize) -> Option<&mut [u8]> {
+        let stride = self.row_bytes();
+        for chunk in &mut self.canvas {
+            let rows = chunk.len() / stride;
+            if c < rows {
+                return Some(&mut chunk[c * stride..(c + 1) * stride]);
+            }
+            c -= rows;
+        }
+        None
+    }
+
     /// Add rows at the bottom of the canvas: into the room the last chunk
     /// has, then into new chunks. No chunk ever grows past its capacity, so
     /// nothing already stitched is copied.
@@ -675,14 +782,48 @@ impl Stitcher {
 
 enum Found {
     Unchanged,
-    At { p: i64, top: usize, bottom: usize },
+    At {
+        p: i64,
+        top: usize,
+        bottom: usize,
+        bands: [Band; 2],
+    },
     Lost(Shortfall),
 }
 
 enum Choice {
     None,
-    One(i64),
+    One(Candidate),
     Many,
+}
+
+/// How a place's rows compare with the canvas.
+struct Changed {
+    /// Cells changed beyond the tolerance, outside the bands.
+    cells: u64,
+    /// Rows in the bands.
+    banded: u64,
+    /// Rows compared, the bands' included.
+    rows: u64,
+}
+
+/// Of places with `(changed, rows)`, the one with the fewest changed per
+/// row and every place without clearly more: at least twice as many per
+/// row, and a few more than that. Indices into `places`, the fewest first.
+fn clearly_fewest(places: &[(u64, u64)]) -> Vec<usize> {
+    let Some(best) = (0..places.len()).min_by(|&a, &b| {
+        let (a, b) = (places[a], places[b]);
+        (a.0 * b.1).cmp(&(b.0 * a.1))
+    }) else {
+        return Vec::new();
+    };
+    let (cells, rows) = places[best];
+    let mut near = vec![best];
+    near.extend((0..places.len()).filter(|&i| {
+        let (o_cells, o_rows) = places[i];
+        i != best && o_cells * rows < 2 * cells * o_rows + CLEARLY_MORE * rows
+    }));
+    near
 }
 
 /// What a frame is matched on: its rows `t..h - b` against the canvas rows
@@ -695,13 +836,101 @@ struct Fit {
     c1: i64,
 }
 
+#[derive(Clone, Copy)]
 struct Candidate {
     p: i64,
     /// The frame's rows that overlap the canvas.
     rows: (usize, usize),
     /// How many of them have detail.
     details: usize,
+    /// Rows that don't line up, outside the bands.
     mismatched: usize,
+    bands: [Band; 2],
+}
+
+/// Rows `start..start + height` of a frame.
+#[derive(Debug, Clone, Copy, Default)]
+struct Band {
+    start: usize,
+    height: usize,
+}
+
+impl Band {
+    fn holds(&self, y: usize) -> bool {
+        y >= self.start && y < self.start + self.height
+    }
+
+    /// Whether the pointer on row `y` is over this band, if it is a lit
+    /// line: on it, or just off it, as a list draws the lit line a little
+    /// inside the line the pointer is over (a quarter of its height).
+    fn under(&self, y: usize) -> bool {
+        let slack = self.height / 4;
+        y + slack >= self.start && y < self.start + self.height + slack
+    }
+}
+
+/// The rows of a frame that don't line up, as runs of rows one after
+/// another. The two tallest runs no taller than `cap` are bands; the rest
+/// of the rows are scattered.
+struct Runs {
+    cap: usize,
+    rows: usize,
+    /// The run still growing.
+    open: Band,
+    /// The two tallest runs that ended no taller than `cap`, tallest first.
+    tallest: [Band; 2],
+}
+
+impl Runs {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            rows: 0,
+            open: Band::default(),
+            tallest: [Band::default(); 2],
+        }
+    }
+
+    /// Add row `y`, below the rows added before it.
+    fn add(&mut self, y: usize) {
+        self.rows += 1;
+        if self.open.height > 0 && self.open.start + self.open.height == y {
+            self.open.height += 1;
+        } else {
+            let ended = std::mem::take(&mut self.open);
+            self.tallest = self.with(ended);
+            self.open = Band {
+                start: y,
+                height: 1,
+            };
+        }
+    }
+
+    /// The two tallest with `run` among them, if it is no taller than `cap`.
+    fn with(&self, run: Band) -> [Band; 2] {
+        let [a, b] = self.tallest;
+        if run.height == 0 || run.height > self.cap {
+            [a, b]
+        } else if run.height > a.height {
+            [run, a]
+        } else if run.height > b.height {
+            [a, run]
+        } else {
+            [a, b]
+        }
+    }
+
+    /// The rows outside the bands. Rows added later can't make it smaller:
+    /// of the runs so far, two at most end up as bands.
+    fn scattered(&self) -> usize {
+        let [a, b] = self.with(self.open);
+        self.rows - a.height - b.height
+    }
+
+    /// The bands, and the rows outside them.
+    fn finish(self) -> ([Band; 2], usize) {
+        (self.with(self.open), self.scattered())
+    }
 }
 
 /// How a frame compares with the last one where it is.
@@ -816,9 +1045,11 @@ impl Grid {
         }
     }
 
-    fn in_place(&self, old: &Rows, new: &Rows) -> InPlace {
+    /// How `new` compares with `old` where it is. `lit` holds the rows the
+    /// pointer is on in each.
+    fn in_place(&self, old: &Rows, new: &Rows, lit: [Option<u32>; 2]) -> InPlace {
         let h = old.len();
-        let loose = Self::compare(h, |y| self.mismatch(old.row(y), new.row(y)));
+        let loose = Self::compare(h, |y| self.mismatch(old.row(y), new.row(y)), lit);
         if !loose.unchanged {
             return loose;
         }
@@ -826,12 +1057,13 @@ impl Grid {
         // match with a few changed cells after a scroll by exactly their
         // repeat. Their numbers still differ beyond the tolerance, on rows
         // all down the view, where a caret or a spinner changes a band.
-        Self::compare(h, |y| self.differ(old.row(y), new.row(y), 0))
+        Self::compare(h, |y| self.differ(old.row(y), new.row(y), 0), lit)
     }
 
-    /// Which of `h` rows changed, by `changed`, as `InPlace`.
-    fn compare(h: usize, changed: impl Fn(usize) -> bool) -> InPlace {
-        let changed: Vec<bool> = (0..h).map(changed).collect();
+    /// Which of `h` rows changed, by `changed`, as `InPlace`. `lit` holds
+    /// the rows the pointer is on in the two frames.
+    fn compare(h: usize, changed: impl Fn(usize) -> bool, lit: [Option<u32>; 2]) -> InPlace {
+        let mut changed: Vec<bool> = (0..h).map(changed).collect();
         let top = changed.iter().take_while(|c| !**c).count();
         if top == h {
             return InPlace {
@@ -841,10 +1073,36 @@ impl Grid {
             };
         }
         let bottom = changed.iter().rev().take_while(|c| !**c).count();
+        // The line under the pointer lit up in one frame and not the other
+        // (it went dark under the pointer that left it, or lit up under the
+        // pointer that came): a band of changed rows on the pointer's row.
+        // A scroll changes more.
+        let cap = h / BAND_SHARE;
+        for row in lit.into_iter().flatten().map(|r| r as usize) {
+            // The changed row nearest the pointer's, and its run.
+            let Some(at) = (0..=cap)
+                .flat_map(|d| [row.checked_sub(d), Some(row + d)])
+                .flatten()
+                .find(|&y| y < h && changed[y])
+            else {
+                continue;
+            };
+            let start = at - changed[..at].iter().rev().take_while(|c| **c).count();
+            let end = at + 1 + changed[at + 1..].iter().take_while(|c| **c).count();
+            let band = Band {
+                start,
+                height: end - start,
+            };
+            if band.height <= cap && band.under(row) {
+                changed[start..end].fill(false);
+            }
+        }
         let count = changed.iter().filter(|c| **c).count();
+        let first = changed.iter().position(|c| *c).unwrap_or(0);
+        let last = h - changed.iter().rev().position(|c| *c).unwrap_or(h);
         // A few changed rows, or changes in one band too thin to have
         // scrolled: the view is where it was.
-        let unchanged = count <= (h / 50).max(2) || h - top - bottom < 2 * MIN_OVERLAP;
+        let unchanged = count <= (h / 50).max(2) || last - first < 2 * MIN_OVERLAP;
         InPlace {
             top,
             bottom,
@@ -937,6 +1195,14 @@ impl Rows {
         fill(cells);
         self.lo.push(cells.iter().copied().min().unwrap_or(0));
         self.hi.push(cells.iter().copied().max().unwrap_or(0));
+    }
+
+    /// Make row `at` a copy of row `y` of `other`.
+    fn set(&mut self, at: usize, other: &Rows, y: usize) {
+        let b = self.blocks;
+        self.cells[at * b..(at + 1) * b].copy_from_slice(&other.cells[y * b..(y + 1) * b]);
+        self.lo[at] = other.lo[y];
+        self.hi[at] = other.hi[y];
     }
 
     /// Add rows `from..to` of `other`.

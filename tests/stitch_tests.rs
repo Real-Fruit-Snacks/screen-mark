@@ -827,3 +827,141 @@ fn a_scroll_by_exactly_the_repeat_is_not_the_same_view() {
     assert!(same_view(a.frame(), caret.frame()));
     assert!(same_view(a.frame(), redraw(&a, 1).frame()));
 }
+
+/// The line under the pointer lit up, as lists and tables do on hover: a
+/// pale tint behind the text of that line, across most of the width. The
+/// pointer stays put on screen while the view scrolls under it, so the tint
+/// is on another line in each frame. `top` is the view's first page row.
+fn hover(view: &Img, top: u32, pointer: u32) -> Img {
+    let mut out = view.clone();
+    let line = (top + pointer) / 20 * 20 - top;
+    for y in line..(line + 20).min(out.h) {
+        for x in 4..W * 3 / 4 {
+            let i = (y as usize * out.w as usize + x as usize) * 4;
+            if out.px[i..i + 3] == [255, 255, 255] {
+                out.px[i..i + 3].copy_from_slice(&[220, 235, 250]);
+            }
+        }
+    }
+    out
+}
+
+/// Views of `page` at `tops` with the line under the pointer lit, the
+/// pointer `pointer` px down the area; the first view unlit unless
+/// `lit_first` (the pointer came over the list after the capture started).
+fn hovered(page: &Img, tops: &[u32], pointer: u32, lit_first: bool) -> Vec<Img> {
+    tops.iter()
+        .enumerate()
+        .map(|(i, &t)| match i {
+            0 if !lit_first => page.rows(t, H),
+            _ => hover(&page.rows(t, H), t, pointer),
+        })
+        .collect()
+}
+
+#[test]
+fn the_line_under_the_pointer_lit_up_does_not_break_the_match() {
+    let page = numbered(1400);
+    let tops = [
+        0, 60, 130, 210, 280, 370, 430, 520, 600, 690, 750, 840, 930, 1010, 1100, 1160,
+    ];
+    for lit_first in [true, false] {
+        let frames = hovered(&page, &tops, 100, lit_first);
+        let mut st = Stitcher::new(frames[0].frame().with_pointer(Some(100)), 100_000).unwrap();
+        for (i, f) in frames.iter().enumerate().skip(1) {
+            assert_eq!(
+                st.push(f.frame().with_pointer(Some(100))).unwrap(),
+                Step::Grew(tops[i] - tops[i - 1]),
+                "frame {i}, first frame lit: {lit_first}"
+            );
+        }
+        let out = st.finish(End::Finished);
+        assert_eq!(out.status, Status::Finished);
+        // The first frame's lit line is taken again from the next frame,
+        // which shows it unlit.
+        assert_eq!(Img::of(&out), page, "first frame lit: {lit_first}");
+    }
+}
+
+/// Near the bottom of the area, the lit line is among the rows each frame
+/// adds. The next frame shows those rows unlit, and they are taken from it.
+#[test]
+fn a_lit_line_among_the_rows_a_frame_adds_is_taken_again_from_the_next() {
+    let page = numbered(1400);
+    let tops = [
+        0, 40, 90, 150, 190, 260, 300, 370, 440, 480, 550, 620, 680, 730, 800, 860, 930, 1000,
+        1050, 1110, 1160,
+    ];
+    for pointer in [175, 205, 230] {
+        let frames = hovered(&page, &tops, pointer, true);
+        let mut st = Stitcher::new(frames[0].frame().with_pointer(Some(pointer)), 100_000).unwrap();
+        for (i, f) in frames.iter().enumerate().skip(1) {
+            assert_eq!(
+                st.push(f.frame().with_pointer(Some(pointer))).unwrap(),
+                Step::Grew(tops[i] - tops[i - 1]),
+                "frame {i}, pointer {pointer} px down"
+            );
+        }
+        let out = st.finish(End::Finished);
+        assert_eq!(out.status, Status::Finished);
+        // Only the last frame's lit line is left, where it is among the
+        // rows that frame added: as it was on screen at the end.
+        let [.., before, last] = tops;
+        let added = before + H;
+        let lit = hover(&page, 0, last + pointer);
+        assert_eq!(
+            Img::of(&out),
+            Img::stack(&[&page.rows(0, added), &lit.rows(added, 1400 - added)]),
+            "pointer {pointer} px down"
+        );
+    }
+}
+
+#[test]
+fn the_pointer_moving_to_another_line_while_the_view_holds_still_adds_nothing() {
+    let page = numbered(1000);
+    let view = page.rows(300, H);
+    let first = hover(&view, 300, 40);
+    let mut st = Stitcher::new(first.frame().with_pointer(Some(40)), 100_000).unwrap();
+    // To the next line, further down, back up, and next to where it was.
+    for pointer in [60, 100, 180, 60, 200, 220] {
+        let moved = hover(&view, 300, pointer);
+        assert_eq!(
+            st.push(moved.frame().with_pointer(Some(pointer))).unwrap(),
+            Step::Unchanged,
+            "pointer {pointer} px down"
+        );
+        assert!(same_view(
+            first.frame().with_pointer(Some(40)),
+            moved.frame().with_pointer(Some(pointer))
+        ));
+    }
+    let out = st.finish(End::Finished);
+    assert_eq!(out.status, Status::Finished);
+    assert_eq!(Img::of(&out), first);
+}
+
+/// Scrolled by less than a line, two lines on a blank page change the rows
+/// in two bands only, as a lit line does; nothing between them lines up.
+#[test]
+fn a_short_scroll_of_two_lines_on_a_blank_page_is_not_the_same_view() {
+    let mut page = Img::blank(W, 600, [255, 255, 255]);
+    let mut rng = Rng::new(31);
+    for y in [60, 160] {
+        let mut x = 14;
+        while x < W - 60 {
+            // A stem and a stroke across it at some height, as letters are.
+            let gw = rng.range(4, 8);
+            page.fill(x, y + rng.below(3), 2, 11, [40, 40, 40]);
+            page.fill(x, y + rng.range(2, 10), gw, 2, [40, 40, 40]);
+            x += gw + rng.range(3, 6);
+        }
+    }
+    let first = page.rows(0, H);
+    for step in [4, 8, 12] {
+        assert!(
+            !same_view(first.frame(), page.rows(step, H).frame()),
+            "{step} px"
+        );
+    }
+}
