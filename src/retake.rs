@@ -802,40 +802,18 @@ pub trait Desktop {
     fn windows(&mut self) -> Vec<Seen>;
     /// A picture of the whole virtual desktop, now.
     fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String>;
-    /// Read the UI elements of `windows[t]` for each `t` in `targets` (see
-    /// `fresh_walk`), started at once after `grab`.
+    /// Read the UI elements of `windows[t]` for each `t` in `targets`,
+    /// started at once after `grab`. What it sends, if anything, is a
+    /// snapshot in virtual-desktop pixels with one window for each of
+    /// `windows`, in the same order (as `anchors::Snapshot::of_windows`
+    /// makes it), and the elements of the walked ones; its deadline is
+    /// `anchors::WALK_LIMIT` from the grab.
     fn walk(
         &mut self,
         region: Rect,
         windows: &[crate::window_detect::DetectedWindow],
         targets: &[usize],
     ) -> crate::anchors::PendingSnapshot;
-}
-
-/// The seam between Retake with marks and the UI Automation walker: a
-/// fresh walk of the windows `targets` (indices into `windows`, the windows
-/// on screen front to back), for a retake of the region `region` (virtual
-/// desktop pixels) grabbed just now.
-///
-/// What it sends, if anything, is a snapshot in virtual-desktop pixels
-/// with one window for each of `windows`, in the same order (as
-/// `anchors::Snapshot::of_windows` makes it), and the elements of the
-/// walked ones (`anchors::Snapshot::add_tree`). Its deadline is the walk's
-/// time limit (`anchors::WALK_LIMIT` from the grab).
-///
-/// Until the walker is wired in, this stand-in finds no snapshot: a
-/// retake places the region by its window and every anchored mark is
-/// listed as not found.
-pub fn fresh_walk(
-    _region: Rect,
-    _windows: &[crate::window_detect::DetectedWindow],
-    _targets: &[usize],
-) -> crate::anchors::PendingSnapshot {
-    let (tx, pending) = crate::anchors::PendingSnapshot::channel(
-        std::time::Instant::now() + crate::anchors::WALK_LIMIT,
-    );
-    tx.send(None);
-    pending
 }
 
 /// A capture taken again: the picture of the whole desktop, where the
@@ -997,8 +975,33 @@ pub fn land(taken: Taken, config: &crate::config::Config) -> crate::state::Overl
 }
 
 /// The screen as it is: Windows' windows, its screen capture, and the UI
-/// Automation walker (`fresh_walk`).
-pub struct System;
+/// Automation walker (`walker`).
+pub struct System {
+    walker: Option<crate::walker::Walker>,
+    grabbed_at: Option<std::time::Instant>,
+}
+
+impl System {
+    /// The real screen, its elements read by `walker`, or by a walker of
+    /// its own started now when none is given (Settings may have recording
+    /// off, and a retake still reads the screen it takes). Make it before
+    /// the windows are looked at: the walker's thread makes its UI
+    /// Automation object while they are, and a walk that can't start soon
+    /// after its grab is skipped (`anchors::START_LIMIT`).
+    pub fn new(walker: Option<crate::walker::Walker>) -> Self {
+        let walker = walker.or_else(|| match crate::walker::Walker::start() {
+            Ok(walker) => Some(walker),
+            Err(e) => {
+                tracing::warn!("A retake can't read UI elements: {e}");
+                None
+            }
+        });
+        Self {
+            walker,
+            grabbed_at: None,
+        }
+    }
+}
 
 impl Desktop for System {
     fn area(&mut self) -> Rect {
@@ -1029,19 +1032,37 @@ impl Desktop for System {
     }
 
     fn grab(&mut self) -> Result<crate::capture::CapturedScreen, String> {
-        crate::capture::create_capturer()
+        let screen = crate::capture::create_capturer()
             .map_err(|e| e.to_string())
             .and_then(|c| c.capture_all_screens().map_err(|e| e.to_string()))
-            .and_then(|s| s.into_iter().next().ok_or_else(|| "no screen".to_string()))
+            .and_then(|s| s.into_iter().next().ok_or_else(|| "no screen".to_string()));
+        self.grabbed_at = Some(std::time::Instant::now());
+        screen
     }
 
     fn walk(
         &mut self,
-        region: Rect,
+        _region: Rect,
         windows: &[crate::window_detect::DetectedWindow],
         targets: &[usize],
     ) -> crate::anchors::PendingSnapshot {
-        fresh_walk(region, windows, targets)
+        let grabbed_at = self.grabbed_at.unwrap_or_else(std::time::Instant::now);
+        match &self.walker {
+            Some(walker) => walker.walk(crate::walker::WalkRequest {
+                grabbed_at,
+                windows: windows.to_vec(),
+                targets: targets.to_vec(),
+            }),
+            // No walker: nothing is found, and every anchored mark is
+            // listed as not found.
+            None => {
+                let (tx, pending) = crate::anchors::PendingSnapshot::channel(
+                    grabbed_at + crate::anchors::WALK_LIMIT,
+                );
+                tx.send(None);
+                pending
+            }
+        }
     }
 }
 
