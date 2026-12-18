@@ -117,6 +117,14 @@ struct App {
     /// up, with the name the save dialog suggests.
     opened_tx: Sender<Opened>,
     opened_rx: Receiver<Opened>,
+    /// Retake with marks: what its worker found (see `start_retake`).
+    retakes_tx: Sender<Retaken>,
+    retakes_rx: Receiver<Retaken>,
+    /// Whether some History capture has recorded UI elements, so the
+    /// tray offers Retake with marks; worked out on a worker thread.
+    retake_available: bool,
+    retake_seen_tx: Sender<bool>,
+    retake_seen_rx: Receiver<bool>,
     startup_notified: bool,
     countdown: Option<Countdown>,
     /// Where the last region capture was on screen, for the last-region
@@ -242,6 +250,13 @@ type ScanResult = Result<Vec<screen_mark::scan::Hit>, OcrError>;
 /// or why it couldn't be read.
 type Opened = Result<(screen_mark::history::Editable, Option<String>), String>;
 
+/// What a retake found on a worker thread (see `retake::take_entry`), with
+/// its id; or why it couldn't take the capture again.
+type Retaken = (
+    u64,
+    Result<(screen_mark::retake::Recording, screen_mark::retake::Taken), String>,
+);
+
 /// What a command-line run does once the event loop is up.
 enum Startup {
     /// `screen-mark capture`: open the overlay, after a countdown of this
@@ -282,6 +297,8 @@ impl App {
         let (scans_tx, scans_rx) = channel();
         let (tray_tx, tray_rx) = channel();
         let (opened_tx, opened_rx) = channel();
+        let (retakes_tx, retakes_rx) = channel();
+        let (retake_seen_tx, retake_seen_rx) = channel();
         let (hotkey_tx, hotkey_rx) = channel();
         // Hotkey presses arrive on the hotkey crate's own thread on Linux;
         // forward them and wake the event loop (on Windows they also wake it
@@ -341,6 +358,11 @@ impl App {
             scroll_cli: None,
             opened_tx,
             opened_rx,
+            retakes_tx,
+            retakes_rx,
+            retake_available: false,
+            retake_seen_tx,
+            retake_seen_rx,
             startup_notified: false,
             countdown: None,
             last_region: screen_mark::last_region::load(),
@@ -669,7 +691,7 @@ impl App {
                 self.restart_handled = true;
                 let busy = self.overlay_window.is_some()
                     || self.countdown.is_some()
-                    || self.scrolling()
+                    || self.state.busy()
                     || !self.capture_at.is_empty()
                     || !self.pinned_windows.is_empty()
                     || self.settings_window.is_some()
@@ -741,9 +763,9 @@ impl App {
         delay: Duration,
     ) {
         // The overlay, a delayed-capture countdown or a scrolling capture is
-        // on screen: a second capture now would either be lost behind it or
-        // contain it.
-        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
+        // on screen, or a retake is about to grab: a second capture now
+        // would either be lost behind it or contain it.
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.state.busy() {
             tracing::info!("A capture is already in progress, ignoring {kind:?}");
             return;
         }
@@ -954,7 +976,7 @@ impl App {
         pick_window: bool,
         record: bool,
     ) {
-        if self.overlay_window.is_some() || self.scrolling() {
+        if self.overlay_window.is_some() || self.state.busy() {
             tracing::info!("Overlay already open, ignoring capture trigger");
             return;
         }
@@ -1044,7 +1066,7 @@ impl App {
 
     /// Count down `secs` seconds on screen, then start `kind`.
     fn start_countdown(&mut self, event_loop: &ActiveEventLoop, secs: u32, kind: CaptureKind) {
-        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.state.busy() {
             tracing::info!("A capture is already in progress, ignoring the countdown");
             return;
         }
@@ -1109,6 +1131,135 @@ impl App {
         });
     }
 
+    /// Retake with marks: take the History capture `entry`, or the newest
+    /// one with recorded UI elements, again on the screen as it is now,
+    /// and open the overlay on it so a person checks where the marks went
+    /// (see `retake`). Finding its windows, grabbing and waiting for the
+    /// walk happen on a worker thread; meanwhile no other capture starts,
+    /// and the tray item cancels it.
+    fn start_retake(&mut self, event_loop: &ActiveEventLoop, entry: Option<std::path::PathBuf>) {
+        if let Some(why) = screen_mark::retake::unavailable() {
+            let spec = Spec::new(Kind::Info, "Retake with marks isn't available here", why);
+            self.feedback(event_loop, spec, None);
+            return;
+        }
+        if self.overlay_window.is_some()
+            || self.countdown.is_some()
+            || self.state.busy()
+            || !self.capture_at.is_empty()
+        {
+            let spec = Spec::new(
+                Kind::Info,
+                "Finish the capture that is open first",
+                "Then take it again",
+            );
+            self.feedback(event_loop, spec, None);
+            return;
+        }
+        // History and a popup would be in the picture.
+        self.close_history();
+        self.toast = None;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.state = AppState::Retaking(screen_mark::state::Retaking {
+            id,
+            cancel: Arc::clone(&cancel),
+        });
+        self.set_tray_retake();
+        tracing::info!("Retake with marks started");
+        let tx = self.retakes_tx.clone();
+        let wake = self.waker();
+        std::thread::spawn(move || {
+            // Let the tray menu, History and any popup leave the screen.
+            std::thread::sleep(TRAY_MENU_CLOSE_DELAY);
+            let result = entry
+                .or_else(screen_mark::history::newest_with_anchors)
+                .ok_or_else(|| "No History capture has recorded UI elements".to_string())
+                .and_then(|png| {
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err("cancelled".to_string());
+                    }
+                    screen_mark::retake::take_entry(&png, &mut screen_mark::retake::System)
+                });
+            let _ = tx.send((id, result));
+            wake();
+        });
+    }
+
+    /// The tray's Cancel retake: what the worker finds is dropped.
+    fn cancel_retake(&mut self) {
+        if let AppState::Retaking(retaking) = &self.state {
+            retaking
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            tracing::info!("Retake with marks cancelled");
+            self.state = AppState::Idle;
+            self.set_tray_retake();
+        }
+    }
+
+    /// What a retake's worker found: open the overlay on it, or say why it
+    /// couldn't. A result from a cancelled retake is dropped.
+    fn retake_landed(&mut self, event_loop: &ActiveEventLoop, (id, result): Retaken) {
+        let current = matches!(&self.state, AppState::Retaking(r) if r.id == id);
+        if !current {
+            return;
+        }
+        self.state = AppState::Idle;
+        self.set_tray_retake();
+        match result {
+            Ok((recording, taken)) => {
+                tracing::info!(
+                    "Taken again: {} of {} marks followed their element",
+                    taken.placement.followed,
+                    recording.annotations.len()
+                );
+                let overlay = screen_mark::retake::land(taken, &self.config);
+                self.show_overlay(event_loop, overlay);
+            }
+            Err(why) => {
+                let mut chars = why.chars();
+                let why = chars
+                    .next()
+                    .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+                    .unwrap_or_default();
+                tracing::info!("Couldn't take the capture again: {why}");
+                let spec = Spec::new(Kind::Error, "Couldn't take it again", why);
+                self.feedback(event_loop, spec, None);
+            }
+        }
+    }
+
+    /// Show the tray's Retake item while some History capture has recorded
+    /// UI elements, as Cancel retake while one is on its way.
+    fn set_tray_retake(&self) {
+        let item = if matches!(self.state, AppState::Retaking(_)) {
+            tray::RetakeItem::Pending
+        } else if self.retake_available {
+            tray::RetakeItem::Shown
+        } else {
+            tray::RetakeItem::Hidden
+        };
+        if let Some(tray) = &self.tray {
+            tray.set_retake(item);
+        }
+    }
+
+    /// Work out again, on a worker thread, whether some History capture
+    /// has recorded UI elements (`retake_seen_rx`).
+    fn refresh_retake_available(&self) {
+        if self.tray.is_none() || screen_mark::retake::unavailable().is_some() {
+            return;
+        }
+        let tx = self.retake_seen_tx.clone();
+        let wake = self.waker();
+        std::thread::spawn(move || {
+            let _ = tx.send(screen_mark::history::newest_with_anchors().is_some());
+            wake();
+        });
+    }
+
     /// Open the overlay on `image` to mark it up: the image in the middle
     /// of the monitor under the mouse, selected (see `editor`).
     fn open_editor(
@@ -1117,7 +1268,7 @@ impl App {
         image: screen_mark::history::Editable,
         name: Option<String>,
     ) {
-        if self.overlay_window.is_some() || self.countdown.is_some() || self.scrolling() {
+        if self.overlay_window.is_some() || self.countdown.is_some() || self.state.busy() {
             let spec = Spec::new(
                 Kind::Info,
                 "Finish the capture that is open first",
@@ -1402,7 +1553,7 @@ impl App {
     }
 
     /// Carry out what History asked for after an input.
-    fn history_outcome(&mut self, outcome: HistoryOutcome) {
+    fn history_outcome(&mut self, event_loop: &ActiveEventLoop, outcome: HistoryOutcome) {
         match outcome {
             HistoryOutcome::Nothing => {}
             HistoryOutcome::Close => self.close_history(),
@@ -1427,14 +1578,28 @@ impl App {
                 })
             }
             HistoryOutcome::Show(path) => toast::show_in_folder(&path),
+            HistoryOutcome::Retake(path) => self.start_retake(event_loop, Some(path)),
+            // The dialog waits on a worker thread; the image is signed like
+            // Save as, and its recording is never signed.
+            HistoryOutcome::SaveRecording(path) => {
+                let sign = self.config.general.sign_saved_captures;
+                self.spawn_job(None, move || {
+                    screen_mark::history_ui::save_with_recording(&path, sign)
+                })
+            }
             HistoryOutcome::Nothing | HistoryOutcome::Close | HistoryOutcome::Redraw => {}
         }
     }
 
     fn close_history(&mut self) {
+        if self.history_window.is_none() {
+            return;
+        }
         self.history_access = None;
         self.history_window = None;
         tracing::info!("History window closed");
+        // A capture may have been deleted there.
+        self.refresh_retake_available();
     }
 
     fn close_overlay(&mut self) {
@@ -1486,7 +1651,7 @@ impl App {
         };
         let suggested = match &self.state {
             AppState::Capturing(o) => o.source_name.clone(),
-            AppState::Idle | AppState::Scrolling(_) => None,
+            _ => None,
         };
         self.remember_region();
         let history = self.config.general.history_enabled;
@@ -1537,7 +1702,7 @@ impl App {
                 .trim()
                 .is_empty()
                 .then_some("Set [send] command in config.toml first"),
-            Output::Copy | Output::Save | Output::Pin => None,
+            Output::Copy | Output::Save | Output::Pin | Output::Ocr => None,
         };
         let Some(why) = why else {
             return true;
@@ -1549,8 +1714,8 @@ impl App {
         false
     }
 
-    /// Copy, Save, Pin, Upload or Send was asked for in the overlay: check
-    /// the capture for secrets first (see `overlay::hold`).
+    /// Copy, Save, Pin, Upload, Send or Copy text was asked for in the
+    /// overlay: check the capture first (see `overlay::hold`).
     fn output(&mut self, event_loop: &ActiveEventLoop, output: Output) {
         if !self.can_output(output) {
             return;
@@ -1576,6 +1741,7 @@ impl App {
                 Output::Pin => self.do_pin(event_loop),
                 Output::Upload => self.do_upload(),
                 Output::Send => self.do_send(),
+                Output::Ocr => self.do_ocr(),
             },
         }
         // The overlay may have said there is no OCR engine to check with,
@@ -1750,6 +1916,10 @@ impl App {
                 }
                 Item::Window => self.request_capture_in(event_loop, CaptureKind::Window, menu_gone),
                 Item::Scroll => self.request_capture_in(event_loop, CaptureKind::Scroll, menu_gone),
+                Item::Retake => match self.state {
+                    AppState::Retaking(_) => self.cancel_retake(),
+                    _ => self.start_retake(event_loop, None),
+                },
                 Item::Delay(secs) => self.start_countdown(event_loop, secs, CaptureKind::Region),
                 Item::EditFile => self.pick_image_to_edit(),
                 Item::EditClipboard => match screen_mark::editor::from_clipboard() {
@@ -1896,12 +2066,22 @@ impl App {
             OverlayOutcome::Redraw => self.needs_redraw = true,
             OverlayOutcome::Close => self.close_overlay(),
             // "Copy as soon as a region is drawn" isn't checked for secrets:
-            // the overlay closes at once, as it always has.
-            OverlayOutcome::CopyOnRelease => self.do_copy(),
+            // the overlay closes at once, as it always has. A capture
+            // Retake with marks took again is held like any other output.
+            OverlayOutcome::CopyOnRelease => {
+                let held = matches!(&self.state, AppState::Capturing(o) if o.hold.retake_pending());
+                if held {
+                    self.output(event_loop, Output::Copy);
+                } else {
+                    self.do_copy();
+                }
+            }
             OverlayOutcome::Copy => self.output(event_loop, Output::Copy),
             OverlayOutcome::Save => self.output(event_loop, Output::Save),
             OverlayOutcome::Pin => self.output(event_loop, Output::Pin),
-            OverlayOutcome::Ocr => self.do_ocr(),
+            // Copy text goes ahead at once unless a capture Retake with
+            // marks took again is held (see `overlay::hold`).
+            OverlayOutcome::Ocr => self.output(event_loop, Output::Ocr),
             OverlayOutcome::Upload => self.output(event_loop, Output::Upload),
             OverlayOutcome::Send => self.output(event_loop, Output::Send),
             OverlayOutcome::Scroll => self.start_scrolling(event_loop),
@@ -2100,6 +2280,7 @@ impl ApplicationHandler for App {
                     Ok(t) => {
                         tracing::info!("Tray icon created");
                         self.tray = Some(t);
+                        self.refresh_retake_available();
                     }
                     Err(e) => {
                         tracing::error!("Failed to create tray icon: {e}");
@@ -2243,7 +2424,7 @@ impl ApplicationHandler for App {
                 }
                 _ => HistoryOutcome::Nothing,
             };
-            self.history_outcome(outcome);
+            self.history_outcome(_event_loop, outcome);
             return;
         }
 
@@ -2560,6 +2741,20 @@ impl ApplicationHandler for App {
             }
         }
 
+        // Retake with marks: what its worker found, and whether some
+        // History capture can be taken again.
+        while let Ok(retaken) = self.retakes_rx.try_recv() {
+            self.retake_landed(event_loop, retaken);
+        }
+        let mut seen = None;
+        while let Ok(available) = self.retake_seen_rx.try_recv() {
+            seen = Some(available);
+        }
+        if let Some(available) = seen {
+            self.retake_available = available;
+            self.set_tray_retake();
+        }
+
         // An image read on a worker thread, to mark up.
         while let Ok(opened) = self.opened_rx.try_recv() {
             match opened {
@@ -2598,7 +2793,7 @@ impl ApplicationHandler for App {
                 break;
             };
             let outcome = hw.view.request(request);
-            self.history_outcome(outcome);
+            self.history_outcome(event_loop, outcome);
         }
 
         // Settings lost focus while listening: stop, so the hotkeys work again.
@@ -2672,6 +2867,8 @@ impl ApplicationHandler for App {
         if finished {
             // It may have been an update check or install.
             self.update_progress(event_loop);
+            // Or a capture kept in History with recorded UI elements.
+            self.refresh_retake_available();
         }
 
         // Apply async folder-picker results for the settings window.
@@ -2777,7 +2974,7 @@ impl ApplicationHandler for App {
             && self.startup.is_none()
             && self.countdown.is_none()
             && self.overlay_window.is_none()
-            && !self.scrolling()
+            && !self.state.busy()
             && self.jobs_pending == 0
             && self.toast.is_none()
             && self.capture_at.is_empty()

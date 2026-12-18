@@ -9,8 +9,11 @@
 //! the Redact tool's key to cover all of it with Redact boxes (one undo
 //! step). Pressing the action again goes ahead without redacting.
 //!
-//! One prompt holds a list of reasons and one press releases all of them,
-//! so a later reason to hold (Retake with marks) joins the same prompt.
+//! One prompt holds a list of reasons and one press releases all of them.
+//! A capture taken again by Retake with marks (`RetakeCheck`) is one more:
+//! its Redact and Pixelate boxes are outlined and every output is held,
+//! Copy text (OCR) and "Copy as soon as a region is drawn" included, until
+//! that press.
 //!
 //! What counts as pressing again:
 //! - a new press after the prompt shows, for the same capture and action
@@ -65,15 +68,19 @@ pub enum Output {
     Pin,
     Upload,
     Send,
+    /// Copy text (OCR). It is only checked while a capture taken again by
+    /// Retake with marks waits for a look; otherwise it goes ahead.
+    Ocr,
 }
 
 impl Output {
-    pub const ALL: [Output; 5] = [
+    pub const ALL: [Output; 6] = [
         Output::Copy,
         Output::Save,
         Output::Pin,
         Output::Upload,
         Output::Send,
+        Output::Ocr,
     ];
 
     /// The output an overlay outcome asks for. "Copy as soon as a region is
@@ -85,6 +92,7 @@ impl Output {
             Outcome::Pin => Output::Pin,
             Outcome::Upload => Output::Upload,
             Outcome::Send => Output::Send,
+            Outcome::Ocr => Output::Ocr,
             _ => return None,
         })
     }
@@ -97,6 +105,7 @@ impl Output {
             Output::Pin => Outcome::Pin,
             Output::Upload => Outcome::Upload,
             Output::Send => Outcome::Send,
+            Output::Ocr => Outcome::Ocr,
         }
     }
 
@@ -107,6 +116,7 @@ impl Output {
             Output::Pin => KeyId::Pin,
             Output::Upload => KeyId::Upload,
             Output::Send => KeyId::Send,
+            Output::Ocr => KeyId::Ocr,
         }
     }
 
@@ -118,6 +128,7 @@ impl Output {
             Output::Pin => "Pin",
             Output::Upload => "Upload",
             Output::Send => "Send",
+            Output::Ocr => "Copy text",
         }
     }
 
@@ -129,6 +140,7 @@ impl Output {
             Output::Pin => "pins",
             Output::Upload => "uploads",
             Output::Send => "sends",
+            Output::Ocr => "copies its text",
         }
     }
 
@@ -140,6 +152,7 @@ impl Output {
             Output::Pin => "pinning",
             Output::Upload => "uploading",
             Output::Send => "sending",
+            Output::Ocr => "copying its text",
         }
     }
 }
@@ -162,6 +175,22 @@ pub enum Reason {
     NoEngine(String),
     /// The engine is there but couldn't read this capture.
     Unchecked(String),
+    /// Retake with marks put the marks back on a new picture: `boxes`
+    /// Redact and Pixelate boxes stayed where they were, and `unplaced`
+    /// marks couldn't follow their element (see `retake::Unplaced`).
+    Retake { boxes: usize, unplaced: Vec<String> },
+}
+
+/// A capture taken again by Retake with marks, held until a person has
+/// looked at where its marks landed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RetakeCheck {
+    /// The marks that stayed where they were relative to the region, as
+    /// `retake::Unplaced::describe` says them.
+    pub unplaced: Vec<String>,
+    /// A press after the prompt showed let the capture go: it isn't held
+    /// for this again, whatever is edited after.
+    pub released: bool,
 }
 
 /// Where the check stands.
@@ -270,6 +299,8 @@ pub struct Hold {
     /// When Upload's own confirmation was shown.
     upload_asked: Option<Instant>,
     labels: Labels,
+    /// Set when the capture was taken again by Retake with marks.
+    pub retake: Option<RetakeCheck>,
 }
 
 impl Hold {
@@ -290,6 +321,7 @@ impl Hold {
             go_ahead: false,
             running: None,
             upload_asked: None,
+            retake: None,
             labels: Labels {
                 outputs: Output::ALL
                     .iter()
@@ -303,6 +335,13 @@ impl Hold {
     /// Whether the prompt (or "checking") is showing.
     pub fn is_up(&self) -> bool {
         self.stage != Stage::Idle
+    }
+
+    /// A capture taken again by Retake with marks is waiting for a look:
+    /// every output, Copy text and "Copy as soon as a region is drawn"
+    /// included, is held until a press after the prompt lets it go.
+    pub fn retake_pending(&self) -> bool {
+        self.retake.as_ref().is_some_and(|r| !r.released)
     }
 
     /// The flags the prompt is holding the capture for, if it is.
@@ -365,6 +404,11 @@ impl OverlayState {
     /// own button or a screen reader), at `now`. Key repeats and synthetic
     /// presses never get here.
     pub fn ask(&mut self, output: Output, now: Instant) -> Step {
+        if output == Output::Ocr && !self.hold.retake_pending() {
+            // Copy text isn't checked for secrets: it copies what the
+            // person can read on the screen.
+            return Step::Go(Output::Ocr);
+        }
         self.note_edits();
         if self.shot_area().is_none() {
             return Step::Wait;
@@ -398,6 +442,9 @@ impl OverlayState {
                 self.hold.go_ahead = true;
                 self.hold.stage = Stage::Idle;
                 self.hold.outlines.clear();
+                if let Some(retake) = self.hold.retake.as_mut() {
+                    retake.released = true;
+                }
                 return self.through_upload(output, now);
             }
             Stage::Idle => {}
@@ -493,6 +540,12 @@ impl OverlayState {
             }
             Some(Found::Failed(why)) => reasons.push(Reason::Unchecked(why.clone())),
             _ => {}
+        }
+        if let Some(retake) = self.hold.retake.as_ref().filter(|r| !r.released) {
+            reasons.push(Reason::Retake {
+                boxes: self.retake_outlines().len(),
+                unplaced: retake.unplaced.clone(),
+            });
         }
         reasons
     }
@@ -619,9 +672,15 @@ impl OverlayState {
         if !waiting || reading || self.hold.found.is_some() || !self.settled() {
             return None;
         }
-        if self.shot_area().is_none() || !self.hold.enabled {
+        if self.shot_area().is_none() {
             self.hold.stage = Stage::Idle;
             self.hold.outlines.clear();
+            return None;
+        }
+        if !self.hold.enabled {
+            // Nothing to read. A capture Retake with marks took is still
+            // held, and its prompt comes back for the new capture.
+            let _ = self.resolve(Instant::now());
             return None;
         }
         let job = self.start_scan();
@@ -765,6 +824,10 @@ impl OverlayState {
                                 vec![why.clone()],
                             )
                         }
+                        Reason::Retake { boxes, unplaced } => (
+                            "Check the marks Retake with marks put back".to_string(),
+                            retake_lines(*boxes, unplaced),
+                        ),
                     };
                     if title.is_empty() {
                         title = head;
@@ -889,8 +952,9 @@ impl OverlayState {
                 .hold
                 .outlines
                 .iter()
-                .map(|f| {
-                    let a = f.area;
+                .map(|f| f.area)
+                .chain(self.retake_outlines())
+                .map(|a| {
                     let (ax, ay, aw, ah) = self.view.rect_to_window((a.x, a.y, a.width, a.height));
                     (ax - 3.0, ay - 3.0, aw + 6.0, ah + 6.0)
                 })
@@ -973,6 +1037,56 @@ impl OverlayState {
             (PromptButton::GoAhead, _) => Outcome::Nothing,
         }
     }
+}
+
+impl OverlayState {
+    /// The Redact and Pixelate boxes of a capture taken again by Retake
+    /// with marks, outlined until it is let go: they stayed where they
+    /// were, and may no longer cover what they did. In image pixels.
+    pub fn retake_outlines(&self) -> Vec<Bounds> {
+        if !self.hold.retake_pending() {
+            return Vec::new();
+        }
+        self.annotations
+            .iter()
+            .filter_map(|a| match a {
+                Annotation::Redact { top_left, size, .. }
+                | Annotation::Pixelate { top_left, size, .. } => {
+                    Some(Bounds::new(top_left.x, top_left.y, size.width, size.height))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// What the prompt says about a capture Retake with marks took again.
+fn retake_lines(boxes: usize, unplaced: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    match boxes {
+        0 => {}
+        1 => lines.push(
+            "Its Redact or Pixelate box stayed where it was, outlined: check it still covers what it should."
+                .to_string(),
+        ),
+        n => lines.push(format!(
+            "Its {n} Redact and Pixelate boxes stayed where they were, outlined: check they still cover what they should."
+        )),
+    }
+    const SHOWN: usize = 3;
+    for line in unplaced.iter().take(SHOWN) {
+        lines.push(format!("Stayed where it was: {line}."));
+    }
+    if unplaced.len() > SHOWN {
+        lines.push(format!(
+            "{} more marks stayed where they were.",
+            unplaced.len() - SHOWN
+        ));
+    }
+    if lines.is_empty() {
+        lines.push("Check each mark is where it should be.".to_string());
+    }
+    lines
 }
 
 /// Whether `a` is a Redact box over all of `area`.

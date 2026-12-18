@@ -455,6 +455,28 @@ pub fn has_markup(png: &Path) -> bool {
     markup_path(png).is_file()
 }
 
+/// Whether the history capture `png` was kept with the UI elements its
+/// marks point at (`anchors`), so Retake with marks can take it again.
+/// Reads the markup without decoding its image.
+pub fn has_anchors(png: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        version: u32,
+        #[serde(default)]
+        anchors: Option<serde::de::IgnoredAny>,
+    }
+    let Ok(bytes) = std::fs::read(markup_path(png)) else {
+        return false;
+    };
+    serde_json::from_slice::<Probe>(&bytes).is_ok_and(|p| p.version == 1 && p.anchors.is_some())
+}
+
+/// The newest History capture Retake with marks can take again (see
+/// `has_anchors`).
+pub fn newest_with_anchors() -> Option<PathBuf> {
+    list_history().into_iter().find(|p| has_anchors(p))
+}
+
 /// What keeps a History entry editable, while the UI elements recorded
 /// with its capture may still be on their way (see `anchors`).
 #[derive(Debug)]

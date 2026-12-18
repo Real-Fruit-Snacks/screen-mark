@@ -1,6 +1,8 @@
 //! The History window: thumbnails of the last captures. Click one to copy
 //! it again; the buttons along the bottom act on the one clicked last:
-//! copy, mark up again, save as, show in folder, delete.
+//! copy, mark up again, save as, show in folder, delete. While a capture
+//! has recorded UI elements (Windows), a row above them takes it again
+//! with its marks, or saves it with a recording for `screen-mark reshoot`.
 //!
 //! `HistoryView` holds the state and draws into a `Pixmap`; it takes clicks
 //! (logical pixels) and key presses, and needs no window, so tests can drive
@@ -8,7 +10,8 @@
 //!
 //! Keyboard: the arrow keys move between captures (Tab and Shift+Tab too),
 //! Enter or Space copies the focused one, E marks it up, S saves it
-//! somewhere, O shows it in its folder, Delete deletes it, Esc closes.
+//! somewhere, O shows it in its folder, Delete deletes it, R takes it again
+//! with its marks, W saves it with a recording, Esc closes.
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -41,6 +44,8 @@ const FOOTER_H: f32 = 48.0;
 const FOOTER_TOP: f32 = WIN_H as f32 - FOOTER_H;
 const BUTTON_H: f32 = 28.0;
 const BUTTON_GAP: f32 = 8.0;
+/// How much higher the footer reaches while the Retake row shows.
+const RETAKE_ROW: f32 = BUTTON_H + BUTTON_GAP;
 
 /// The "Clear All" button in the header: (x, y, w, h).
 const CLEAR_RECT: (f32, f32, f32, f32) = (WIN_W as f32 - PADDING - 80.0, 10.0, 80.0, 24.0);
@@ -51,6 +56,9 @@ struct Thumbnail {
     picture: Picture,
     /// Its annotations were kept, so marking it up can change them.
     editable: bool,
+    /// The UI elements its marks point at were kept with them, so Retake
+    /// with marks can take it again. Read on the worker thread.
+    anchors: bool,
 }
 
 /// A thumbnail's picture. Thumbnails are decoded on a worker thread
@@ -68,6 +76,13 @@ enum Picture {
     Broken,
 }
 
+/// What the worker sends: which captures have recorded UI elements (first,
+/// all at once), then each thumbnail as it is decoded.
+enum Loaded {
+    Anchors(Vec<PathBuf>),
+    Picture(Decoded),
+}
+
 /// A decoded thumbnail, sent from the worker: the file, and its pixels,
 /// width and height, or `None` when it couldn't be decoded.
 type Decoded = (PathBuf, Option<(Vec<u8>, u32, u32)>);
@@ -80,10 +95,18 @@ pub enum Act {
     SaveAs,
     Show,
     Delete,
+    /// Take it again with its marks (the row above, shown while a capture
+    /// has recorded UI elements).
+    Retake,
+    /// Save it somewhere with a recording beside it, for reshoot.
+    SaveRecording,
 }
 
 impl Act {
+    /// The row along the bottom.
     pub const ALL: [Act; 5] = [Act::Copy, Act::Edit, Act::SaveAs, Act::Show, Act::Delete];
+    /// The row above it, while a capture has recorded UI elements.
+    pub const RETAKE: [Act; 2] = [Act::Retake, Act::SaveRecording];
 
     fn label(self) -> &'static str {
         match self {
@@ -92,6 +115,8 @@ impl Act {
             Act::SaveAs => "Save as...",
             Act::Show => "Show in folder",
             Act::Delete => "Delete",
+            Act::Retake => "Retake with marks",
+            Act::SaveRecording => "Save with recording...",
         }
     }
 
@@ -103,20 +128,45 @@ impl Act {
             Act::SaveAs => format!("Save capture {n} as a file"),
             Act::Show => format!("Show capture {n} in its folder"),
             Act::Delete => format!("Delete capture {n} from History"),
+            Act::Retake => format!("Take capture {n} again with its marks"),
+            Act::SaveRecording => {
+                format!("Save capture {n} with a recording for screen-mark reshoot")
+            }
         }
     }
 
-    /// Where the button is: (x, y, w, h), in logical pixels.
+    /// Where the button is: (x, y, w, h), in logical pixels. The Retake
+    /// row's buttons sit above the others, drawn only while it shows.
     pub fn rect(self) -> (f32, f32, f32, f32) {
+        let (row, y): (&[Act], f32) = if Act::RETAKE.contains(&self) {
+            (
+                &Act::RETAKE,
+                FOOTER_TOP + (FOOTER_H - BUTTON_H) / 2.0 - RETAKE_ROW,
+            )
+        } else {
+            (&Act::ALL, FOOTER_TOP + (FOOTER_H - BUTTON_H) / 2.0)
+        };
         let mut x = PADDING;
-        for act in Act::ALL {
+        for &act in row {
             let w = measure_text_width(act.label(), 12.0) + 24.0;
             if act == self {
-                return (x, FOOTER_TOP + (FOOTER_H - BUTTON_H) / 2.0, w, BUTTON_H);
+                return (x, y, w, BUTTON_H);
             }
             x += w + BUTTON_GAP;
         }
-        (x, FOOTER_TOP, 0.0, 0.0)
+        (x, y, 0.0, 0.0)
+    }
+
+    /// The letter key that presses it.
+    fn letter(self) -> Option<char> {
+        match self {
+            Act::Edit => Some('e'),
+            Act::SaveAs => Some('s'),
+            Act::Show => Some('o'),
+            Act::Retake => Some('r'),
+            Act::SaveRecording => Some('w'),
+            Act::Copy | Act::Delete => None,
+        }
     }
 }
 
@@ -144,13 +194,18 @@ pub enum Outcome {
     SaveAs(PathBuf),
     /// Show this capture in the file manager.
     Show(PathBuf),
+    /// Take this capture again with its marks (Retake with marks).
+    Retake(PathBuf),
+    /// Ask where to save a copy of this capture, and save its recording
+    /// for `screen-mark reshoot` beside it.
+    SaveRecording(PathBuf),
 }
 
 /// All History state, no window.
 pub struct HistoryView {
     thumbnails: Vec<Thumbnail>,
-    /// Thumbnails the worker has decoded, waiting for `receive_thumbnails`.
-    decoded: Option<Receiver<Decoded>>,
+    /// What the worker has read, waiting for `receive_thumbnails`.
+    decoded: Option<Receiver<Loaded>>,
     hovered: Option<usize>,
     hover_clear: bool,
     cursor: (f32, f32),
@@ -187,6 +242,7 @@ impl HistoryView {
             .iter()
             .map(|path| Thumbnail {
                 editable: crate::history::has_markup(path),
+                anchors: false,
                 path: path.clone(),
                 picture: Picture::Loading,
             })
@@ -195,9 +251,21 @@ impl HistoryView {
         let started = std::thread::Builder::new()
             .name("history-thumbnails".into())
             .spawn(move || {
+                // Which can be taken again first, so the Retake row shows
+                // once, with the first thumbnail (whose wake takes both in).
+                if crate::retake::unavailable().is_none() {
+                    let anchored = paths
+                        .iter()
+                        .filter(|p| crate::history::has_anchors(p))
+                        .cloned()
+                        .collect();
+                    if tx.send(Loaded::Anchors(anchored)).is_err() {
+                        return;
+                    }
+                }
                 for path in paths {
                     let thumb = thumbnail_of(&path);
-                    if tx.send((path, thumb)).is_err() {
+                    if tx.send(Loaded::Picture((path, thumb))).is_err() {
                         return; // the window is closed
                     }
                     wake();
@@ -268,7 +336,17 @@ impl HistoryView {
         }
     }
 
-    fn place(&mut self, (path, thumb): Decoded) {
+    fn place(&mut self, loaded: Loaded) {
+        let (path, thumb) = match loaded {
+            Loaded::Anchors(anchored) => {
+                for t in &mut self.thumbnails {
+                    t.anchors = anchored.contains(&t.path);
+                }
+                self.scroll_offset = self.scroll_offset.clamp(0.0, self.max_scroll());
+                return;
+            }
+            Loaded::Picture(decoded) => decoded,
+        };
         if let Some(t) = self.thumbnails.iter_mut().find(|t| t.path == path) {
             t.picture = match thumb {
                 Some((pixels, width, height)) => Picture::Ready {
@@ -337,7 +415,39 @@ impl HistoryView {
     }
 
     fn max_scroll(&self) -> f32 {
-        (self.content_height() - (FOOTER_TOP - HEADER_H)).max(0.0)
+        (self.content_height() - (self.footer_top() - HEADER_H)).max(0.0)
+    }
+
+    /// Whether the Retake row shows: some capture here has recorded UI
+    /// elements, on a system where Retake with marks works.
+    pub fn retake_shown(&self) -> bool {
+        crate::retake::unavailable().is_none() && self.thumbnails.iter().any(|t| t.anchors)
+    }
+
+    /// Whether capture `i` (newest first) can be taken again with its
+    /// marks.
+    pub fn can_retake(&self, i: usize) -> bool {
+        self.thumbnails.get(i).is_some_and(|t| t.anchors)
+    }
+
+    /// Where the thumbnails stop: higher while the Retake row shows.
+    fn footer_top(&self) -> f32 {
+        if self.retake_shown() {
+            FOOTER_TOP - RETAKE_ROW
+        } else {
+            FOOTER_TOP
+        }
+    }
+
+    /// The buttons along the bottom, in reading order: the Retake row
+    /// first while it shows.
+    fn acts(&self) -> Vec<Act> {
+        let mut acts = Vec::new();
+        if self.retake_shown() {
+            acts.extend(Act::RETAKE);
+        }
+        acts.extend(Act::ALL);
+        acts
     }
 
     // ───────────── input ─────────────
@@ -364,11 +474,11 @@ impl HistoryView {
         if self.thumbnails.is_empty() {
             return None;
         }
-        Act::ALL.into_iter().find(|a| within(a.rect(), x, y))
+        self.acts().into_iter().find(|a| within(a.rect(), x, y))
     }
 
     fn capture_at(&self, x: f32, y: f32) -> Option<usize> {
-        if !(HEADER_H..FOOTER_TOP).contains(&y) {
+        if !(HEADER_H..self.footer_top()).contains(&y) {
             return None;
         }
         (0..self.thumbnails.len()).find(|i| within(self.thumb_rect(*i), x, y))
@@ -435,6 +545,13 @@ impl HistoryView {
             Act::Edit => Outcome::Edit(path),
             Act::SaveAs => Outcome::SaveAs(path),
             Act::Show => Outcome::Show(path),
+            // Only a capture with recorded UI elements can be found again;
+            // for any other the buttons are greyed out.
+            Act::Retake | Act::SaveRecording if !self.retake_shown() || !self.can_retake(i) => {
+                Outcome::Nothing
+            }
+            Act::Retake => Outcome::Retake(path),
+            Act::SaveRecording => Outcome::SaveRecording(path),
             Act::Delete => {
                 if let Err(e) = crate::history::delete_entry(&path) {
                     tracing::error!("{e}");
@@ -455,6 +572,11 @@ impl HistoryView {
                 if self.focus == Some(Focus::Capture(i)) {
                     self.focus = Some(Focus::Capture(next));
                 }
+                // The Retake row goes with the last capture that had
+                // recorded UI elements.
+                if matches!(self.focus, Some(Focus::Action(a)) if !self.acts().contains(&a)) {
+                    self.focus = Some(Focus::Action(Act::Delete));
+                }
                 self.scroll_offset = self.scroll_offset.clamp(0.0, self.max_scroll());
                 Outcome::Redraw
             }
@@ -474,11 +596,8 @@ impl HistoryView {
         // Letters for the buttons, on the capture that has focus (or was
         // clicked last).
         if let Some(Key::Char(c)) = press.key {
-            let act = match c {
-                'e' => Act::Edit,
-                's' => Act::SaveAs,
-                'o' => Act::Show,
-                _ => return Outcome::Nothing,
+            let Some(act) = self.acts().into_iter().find(|a| a.letter() == Some(c)) else {
+                return Outcome::Nothing;
             };
             self.focus_ring = true;
             return self.act(act);
@@ -496,7 +615,7 @@ impl HistoryView {
             self.focus_ring = true;
             return self.act(Act::Delete);
         }
-        let acts = Act::ALL;
+        let acts = self.acts();
         let at = |a: Act| acts.iter().position(|x| *x == a).unwrap_or(0);
         let next = match (key, self.focus) {
             (Named::Enter | Named::Space, Some(focus)) => {
@@ -568,7 +687,7 @@ impl HistoryView {
             self.current = Some(i);
             let (_, y, _, h) = self.thumb_rect(i);
             let top = HEADER_H + PADDING;
-            let bottom = FOOTER_TOP - PADDING;
+            let bottom = self.footer_top() - PADDING;
             if y < top {
                 self.scroll_offset -= top - y;
             } else if y + h > bottom {
@@ -588,7 +707,7 @@ impl HistoryView {
         }
         order.extend((0..self.thumbnails.len()).map(Focus::Capture));
         if !self.thumbnails.is_empty() {
-            order.extend(Act::ALL.map(Focus::Action));
+            order.extend(self.acts().into_iter().map(Focus::Action));
         }
         order
     }
@@ -609,17 +728,22 @@ impl HistoryView {
                 },
                 Focus::Capture(i) => {
                     let rect = self.thumb_rect(i);
-                    let in_view = rect.1 >= HEADER_H && rect.1 + rect.3 <= FOOTER_TOP;
+                    let in_view = rect.1 >= HEADER_H && rect.1 + rect.3 <= self.footer_top();
                     Control {
                         role: Role::Button,
                         label: format!(
-                            "Capture {} of {count}{}{}{}. Copy it again",
+                            "Capture {} of {count}{}{}{}{}. Copy it again",
                             i + 1,
                             capture_time(&self.thumbnails[i].path)
                                 .map(|t| format!(", taken {t}"))
                                 .unwrap_or_default(),
                             if self.thumbnails[i].editable {
                                 ", its annotations can be changed"
+                            } else {
+                                ""
+                            },
+                            if self.retake_shown() && self.can_retake(i) {
+                                ", it can be taken again with its marks"
                             } else {
                                 ""
                             },
@@ -637,6 +761,11 @@ impl HistoryView {
                 Focus::Action(act) => Control {
                     role: Role::Button,
                     label: match self.current() {
+                        Some(i) if Act::RETAKE.contains(&act) && !self.can_retake(i) => format!(
+                            "{} (capture {} has no recorded UI elements)",
+                            act.label(),
+                            i + 1
+                        ),
                         Some(i) => act.spoken(i + 1),
                         None => format!("{} (pick a capture first)", act.label()),
                     },
@@ -776,7 +905,7 @@ impl HistoryView {
             // Scrollbar indicator when the content overflows
             let max_scroll = self.max_scroll();
             if max_scroll > 0.0 {
-                let viewport_h = FOOTER_TOP - HEADER_H;
+                let viewport_h = self.footer_top() - HEADER_H;
                 let track_h = viewport_h - 8.0;
                 let knob_h = (viewport_h / self.content_height() * track_h).max(24.0);
                 let knob_y =
@@ -795,24 +924,30 @@ impl HistoryView {
         // The buttons along the bottom, over any thumbnail scrolled under
         // them.
         if !self.thumbnails.is_empty() {
+            let top = self.footer_top();
             fill_rect_rgb(
                 &mut pixmap,
                 0.0,
-                FOOTER_TOP,
+                top,
                 WIN_W as f32,
-                FOOTER_H,
+                WIN_H as f32 - top,
                 crate::theme::bg_1(),
             );
             fill_rect_rgb(
                 &mut pixmap,
                 PADDING,
-                FOOTER_TOP,
+                top,
                 WIN_W as f32 - PADDING * 2.0,
                 1.0,
                 crate::theme::bg_3(),
             );
-            let live = self.current().is_some();
-            for act in Act::ALL {
+            for act in self.acts() {
+                // Greyed out until a capture is picked; the Retake row
+                // also for one without recorded UI elements.
+                let live = match self.current() {
+                    Some(i) => !Act::RETAKE.contains(&act) || self.can_retake(i),
+                    None => false,
+                };
                 let (bx, by, bw, bh) = act.rect();
                 if ring(Focus::Action(act)) {
                     fill_rect_rgb(
@@ -840,7 +975,6 @@ impl HistoryView {
                 fill_rect_rgb(&mut pixmap, bx, by, bw, bh, bg);
                 let label = act.label();
                 let tw = measure_text_width(label, 12.0);
-                // Greyed out until a capture is picked.
                 let ink = if live {
                     crate::theme::text_normal()
                 } else {
@@ -855,7 +989,7 @@ impl HistoryView {
                     ink,
                 );
             }
-            if !live {
+            if self.current().is_none() {
                 let hint = "Click a capture to pick it";
                 let tw = measure_text_width(hint, 12.0);
                 let (lx, ly, lw, _) = Act::Delete.rect();
@@ -1074,6 +1208,76 @@ pub fn save_capture_as(path: &std::path::Path, sign: bool) -> Option<crate::toas
         }
         Ok(None) => None,
         Err(e) => Some(Spec::new(Kind::Error, "Couldn't save", e)),
+    }
+}
+
+/// Ask where to save a copy of a history capture, and save it there with
+/// its recording beside it (`name.retake.json`), for `screen-mark reshoot`
+/// (see `retake::Recording`). Runs on a worker thread, like
+/// `save_capture_as`; `None` if the dialog was cancelled.
+pub fn save_with_recording(path: &Path, sign: bool) -> Option<crate::toast::Spec> {
+    save_with_recording_to(path, sign, |w, h| {
+        crate::export::ask_where_to_save(w, h, None, None)
+    })
+}
+
+/// `save_with_recording`, with `ask` standing for the save dialog: it gets
+/// the image's size and gives where to save it.
+///
+/// The recording is built from what History keeps (`Recording::of`), never
+/// from the picture: it holds no pixels, no mark a Redact box covers, and
+/// no element names for a capture with a Redact or Pixelate box. Nothing
+/// is written when the capture has no recorded UI elements.
+pub fn save_with_recording_to(
+    path: &Path,
+    sign: bool,
+    ask: impl FnOnce(u32, u32) -> Option<PathBuf>,
+) -> Option<crate::toast::Spec> {
+    use crate::toast::{Kind, Spec};
+    let refuse = |why: &str| Some(Spec::new(Kind::Error, "Couldn't save a recording", why));
+    let editable = match crate::history::load_editable(path) {
+        Ok(e) => e,
+        Err(why) => return refuse(&why),
+    };
+    if crate::retake::Recording::of(&editable, path).is_none() {
+        return refuse("That capture has no recorded UI elements to find again");
+    }
+    let image = match open_capture(path) {
+        Ok(image) => image,
+        Err(why) => return refuse(&why),
+    };
+    let (w, h) = image.dimensions();
+    let target = ask(w, h)?;
+    let thumb = crate::toast::make_thumb(image.as_raw(), w, h, 192, 120);
+    let request = sign.then(crate::signing::Request::from_history);
+    let signed = match crate::export::write_image(&target, image.as_raw(), w, h, request.as_ref()) {
+        Ok(signed) => signed,
+        Err(e) => return Some(Spec::new(Kind::Error, "Couldn't save", e)),
+    };
+    let spec = crate::actions::describe(Some(Ok(target.clone())), None, w, h).thumb(thumb);
+    let spec = crate::actions::note_signature(spec, &signed);
+    let written = crate::retake::Recording::of(&editable, &target)
+        .ok_or_else(|| "it has no marks to put back".to_string())
+        .and_then(|recording| recording.save_beside(&target));
+    match written {
+        Ok(recording) => {
+            tracing::info!("Saved a capture with its recording for reshoot");
+            let name = recording
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut spec = spec;
+            spec.detail = format!("{} and {name}", spec.detail);
+            Some(spec)
+        }
+        Err(why) => {
+            tracing::error!("Couldn't write a recording: {why}");
+            Some(Spec::new(
+                Kind::Error,
+                "Saved, but not its recording",
+                format!("The image is saved; its recording isn't: {why}"),
+            ))
+        }
     }
 }
 
