@@ -38,6 +38,7 @@ fn image(w: u32, h: u32) -> Editable {
         pixels,
         width: w,
         height: h,
+        anchors: None,
         annotations: Vec::new(),
     }
 }

@@ -151,6 +151,10 @@ pub struct OverlayState {
     /// The check for secrets before a capture leaves, and its prompt (see
     /// `overlay::hold`).
     pub hold: crate::overlay::hold::Hold,
+    /// Where the UI elements under the marks come from, when any were
+    /// recorded (see `anchors`): a capture's walk, or a History entry's
+    /// stored list.
+    pub anchoring: Option<crate::anchors::Anchoring>,
 }
 
 /// A covered window picked in window capture, waiting for its own picture.
@@ -280,6 +284,7 @@ impl OverlayState {
             canvas: None,
             source_name: None,
             hold: crate::overlay::hold::Hold::new(config),
+            anchoring: None,
         }
     }
 
@@ -458,9 +463,11 @@ impl OverlayState {
         Some((pixels, r.w, r.h))
     }
 
-    /// The selection as History keeps it editable: the clean pixels, and
-    /// the annotations moved to be relative to its corner. `None` when
+    /// The selection as History keeps it editable: the clean pixels, the
+    /// annotations moved to be relative to its corner, and a History
+    /// entry's stored UI elements, moved and cut the same way. `None` when
     /// there are no annotations; the saved picture is all there is then.
+    /// A capture's walk is not in it: see `take_markup`.
     pub fn editable_selection(&self) -> Option<crate::history::Editable> {
         if self.annotations.is_empty() {
             return None;
@@ -482,7 +489,41 @@ impl OverlayState {
             width,
             height,
             annotations,
+            anchors: match &self.anchoring {
+                Some(crate::anchors::Anchoring::Stored(s)) => Some(
+                    s.clone()
+                        .relative_to(r.x as i32, r.y as i32)
+                        .within(width, height),
+                ),
+                _ => None,
+            },
         })
+    }
+
+    /// The selection as History keeps it editable (`editable_selection`),
+    /// with the capture's walk handed over: where the selection was on
+    /// the desktop goes with it, to place what the walk finds. The overlay
+    /// is closing.
+    pub fn take_markup(&mut self) -> Option<crate::history::Markup> {
+        let editable = self.editable_selection()?;
+        let walk = match self.anchoring.take() {
+            Some(crate::anchors::Anchoring::Walk(pending)) => {
+                let r = self
+                    .selection
+                    .as_ref()?
+                    .clamped(self.screenshot.width, self.screenshot.height);
+                let at = (
+                    self.screenshot.x_offset.saturating_add(r.x as i32),
+                    self.screenshot.y_offset.saturating_add(r.y as i32),
+                );
+                Some((pending, at))
+            }
+            other => {
+                self.anchoring = other;
+                None
+            }
+        };
+        Some(crate::history::Markup { editable, walk })
     }
 
     /// Marking up an image: keep the selection on it. A selection that

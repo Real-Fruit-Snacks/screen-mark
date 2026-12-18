@@ -242,6 +242,7 @@ fn a_capture_with_kept_markup_says_so() {
         pixels: vec![200; 60 * 40 * 4],
         width: 60,
         height: 40,
+        anchors: None,
         annotations: vec![screen_mark::tools::Annotation::Rectangle {
             top_left: screen_mark::geometry::Point::new(5.0, 5.0),
             size: screen_mark::geometry::Size::new(20.0, 10.0),
