@@ -23,6 +23,9 @@ pub enum Item {
     Window,
     /// Pick an area for a scrolling capture.
     Scroll,
+    /// Take the newest History capture with recorded UI elements again
+    /// with its marks, or cancel the retake waiting for its walk.
+    Retake,
     Delay(u32),
     /// Mark up an image file (asks which).
     EditFile,
@@ -50,8 +53,23 @@ const REGION_LABEL: &str = "Capture region";
 const SCREENSHOT_LABEL: &str = "Screenshot (save + copy)";
 const LAST_REGION_LABEL: &str = "Last region again (save + copy)";
 const SCROLL_LABEL: &str = "Scrolling capture";
+/// The Retake item while no retake is on its way.
+pub const RETAKE_LABEL: &str = "Retake with marks";
+/// The Retake item while a retake waits for its walk.
+pub const CANCEL_RETAKE_LABEL: &str = "Cancel retake";
 /// The update item before anything is known; `set_update` changes it.
 pub const UPDATE_LABEL: &str = "Check for updates";
+
+/// What the Retake item shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetakeItem {
+    /// No History capture has recorded UI elements, or this isn't Windows.
+    Hidden,
+    /// "Retake with marks".
+    Shown,
+    /// "Cancel retake".
+    Pending,
+}
 
 /// The menu and icon. Owned by the thread that created them.
 struct TrayState {
@@ -62,10 +80,40 @@ struct TrayState {
     scroll_item: Option<MenuItem>,
     autostart_check: CheckMenuItem,
     update_item: MenuItem,
+    /// The Retake item, put into `menu` at `retake_at` while it shows
+    /// (Windows only in 3.0).
+    #[cfg(target_os = "windows")]
+    retake_item: MenuItem,
+    #[cfg(target_os = "windows")]
+    retake_shown: std::cell::Cell<bool>,
+    #[cfg(target_os = "windows")]
+    retake_at: usize,
+    #[cfg(target_os = "windows")]
+    menu: Menu,
     _tray: tray_icon::TrayIcon,
 }
 
 impl TrayState {
+    #[cfg(target_os = "windows")]
+    fn set_retake(&self, item: RetakeItem) {
+        let show = item != RetakeItem::Hidden;
+        if show != self.retake_shown.get() {
+            let done = if show {
+                self.menu.insert(&self.retake_item, self.retake_at)
+            } else {
+                self.menu.remove(&self.retake_item)
+            };
+            match done {
+                Ok(()) => self.retake_shown.set(show),
+                Err(e) => tracing::warn!("Couldn't change the tray's Retake item: {e}"),
+            }
+        }
+        self.retake_item.set_text(match item {
+            RetakeItem::Pending => CANCEL_RETAKE_LABEL,
+            _ => RETAKE_LABEL,
+        });
+    }
+
     fn set_bindings(&self, region: &str, screenshot: &str, last_region: &str, scroll: &str) {
         self.region_item.set_text(with_key(REGION_LABEL, region));
         self.screenshot_item
@@ -150,6 +198,14 @@ fn build(
     if let Some(item) = &scroll_item {
         ids.push((item.id().clone(), Item::Scroll));
     }
+    // Retake with marks goes after the capture items; it is put in the
+    // menu only while a History capture has recorded UI elements.
+    #[cfg(target_os = "windows")]
+    let retake_item = plain(RETAKE_LABEL);
+    #[cfg(target_os = "windows")]
+    ids.push((retake_item.id().clone(), Item::Retake));
+    #[cfg(target_os = "windows")]
+    let retake_at = 4 + usize::from(scroll_item.is_some());
 
     let sep = || PredefinedMenuItem::separator();
     let err = |e: tray_icon::menu::Error| e.to_string();
@@ -199,7 +255,7 @@ fn build(
     }));
 
     let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
+        .with_menu(Box::new(menu.clone()))
         .with_menu_on_left_click(false)
         .with_tooltip("Screen Mark")
         .with_icon(icon)
@@ -213,6 +269,14 @@ fn build(
         scroll_item,
         autostart_check,
         update_item,
+        #[cfg(target_os = "windows")]
+        retake_item,
+        #[cfg(target_os = "windows")]
+        retake_shown: std::cell::Cell::new(false),
+        #[cfg(target_os = "windows")]
+        retake_at,
+        #[cfg(target_os = "windows")]
+        menu,
         _tray: tray,
     })
 }
@@ -263,6 +327,15 @@ impl TrayHandle {
                 })
             });
         }
+    }
+
+    /// Show, hide or relabel the Retake item. Retake with marks is Windows
+    /// only in 3.0: elsewhere the item never shows.
+    pub fn set_retake(&self, item: RetakeItem) {
+        #[cfg(target_os = "windows")]
+        self.state.set_retake(item);
+        #[cfg(not(target_os = "windows"))]
+        let _ = item;
     }
 
     pub fn set_autostart(&self, on: bool) {

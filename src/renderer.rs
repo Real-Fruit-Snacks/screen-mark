@@ -833,8 +833,11 @@ fn draw_elements(
 
 /// What the check before a capture leaves found: a crimson box around each,
 /// a few window pixels outside the area a Redact box would cover, at any
-/// zoom. Part of the overlay only, never of what is copied or saved.
+/// zoom. A capture Retake with marks took again also has its Redact and
+/// Pixelate boxes outlined, dashed in amber, until it is let go. Part of
+/// the overlay only, never of what is copied or saved.
 fn render_flags(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap, drawn: &mut Drawn) {
+    render_retake_outlines(state, pixmap, drawn);
     if state.hold.outlines.is_empty() {
         return;
     }
@@ -857,6 +860,39 @@ fn render_flags(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap, drawn: &mu
             continue;
         };
         pixmap.fill_rect(rect, &fill, Transform::identity(), None);
+        pixmap.stroke_path(
+            &PathBuilder::from_rect(rect),
+            &line,
+            &stroke,
+            Transform::identity(),
+            None,
+        );
+        drawn.add(Area::around(x, y, w, h, 3.0));
+    }
+}
+
+/// The Redact and Pixelate boxes of a capture Retake with marks took again
+/// (`OverlayState::retake_outlines`): they stayed where they were.
+fn render_retake_outlines(state: &OverlayState, pixmap: &mut tiny_skia::Pixmap, drawn: &mut Drawn) {
+    let boxes = state.retake_outlines();
+    if boxes.is_empty() {
+        return;
+    }
+    let view = state.view;
+    let mut line = Paint::default();
+    line.set_color(crate::theme::skia(crate::theme::warm(), 0.95));
+    line.anti_alias = true;
+    let stroke = Stroke {
+        width: 2.0,
+        dash: tiny_skia::StrokeDash::new(vec![6.0, 4.0], 0.0),
+        ..Stroke::default()
+    };
+    for a in boxes {
+        let (x, y, w, h) = view.rect_to_window((a.x, a.y, a.width, a.height));
+        let (x, y, w, h) = (x - 3.0, y - 3.0, w + 6.0, h + 6.0);
+        let Some(rect) = tiny_skia::Rect::from_xywh(x, y, w.max(1.0), h.max(1.0)) else {
+            continue;
+        };
         pixmap.stroke_path(
             &PathBuilder::from_rect(rect),
             &line,

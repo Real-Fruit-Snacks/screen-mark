@@ -930,6 +930,72 @@ pub fn take(recording: &Recording, desktop: &mut dyn Desktop) -> Result<Taken, U
     })
 }
 
+/// Take the History capture `png` again (Retake with marks): its kept marks
+/// and anchors (`Recording::of`), found on `desktop` as it is now. The
+/// error says why, to show the person.
+pub fn take_entry(
+    png: &std::path::Path,
+    desktop: &mut dyn Desktop,
+) -> Result<(Recording, Taken), String> {
+    let editable = crate::history::load_editable(png)?;
+    let recording = Recording::of(&editable, png)
+        .ok_or_else(|| "That capture has no recorded UI elements to find again".to_string())?;
+    let taken = take(&recording, desktop).map_err(|u| u.describe())?;
+    Ok((recording, taken))
+}
+
+/// The overlay a retake opens for a person to check the marks: the picture
+/// of the whole desktop, the region selected, the marks where they landed,
+/// and every output held until the prompt is let go
+/// (`overlay::hold::RetakeCheck`). With `record_ui_elements` on, the walk
+/// goes with it, so the new History entry keeps anchors of its own.
+pub fn land(taken: Taken, config: &crate::config::Config) -> crate::state::OverlayState {
+    let Taken {
+        screen,
+        placement,
+        fresh,
+        ..
+    } = taken;
+    let (ox, oy) = (screen.x_offset, screen.y_offset);
+    let mut overlay = crate::state::OverlayState::new(screen, config);
+    let r = placement.region;
+    let (dx, dy) = (r.x.saturating_sub(ox) as f32, r.y.saturating_sub(oy) as f32);
+    overlay.selection = Some(crate::overlay::selection::Selection {
+        x: dx,
+        y: dy,
+        width: r.width as f32,
+        height: r.height as f32,
+    });
+    let total = placement.annotations.len();
+    overlay.annotations = placement
+        .annotations
+        .into_iter()
+        .map(|mut a| {
+            crate::tools::move_annotation(&mut a, dx, dy);
+            a
+        })
+        .collect();
+    overlay.sync_step_counter();
+    // A region is already drawn; drawing another is a person's choice.
+    overlay.finish_on_release = false;
+    overlay.hold.retake = Some(crate::overlay::hold::RetakeCheck {
+        unplaced: placement.unplaced.iter().map(Unplaced::describe).collect(),
+        released: false,
+    });
+    if config.general.record_ui_elements {
+        overlay.anchoring = Some(crate::anchors::Anchoring::Stored(fresh.relative_to(ox, oy)));
+    }
+    let message = match placement.unplaced.len() {
+        0 => "Taken again with its marks: check them before it leaves".to_string(),
+        n => format!(
+            "Taken again: {} of {total} marks stayed where they were. Check them before it leaves",
+            n
+        ),
+    };
+    overlay.show_toast(message, 6000);
+    overlay
+}
+
 /// The screen as it is: Windows' windows, its screen capture, and the UI
 /// Automation walker (`fresh_walk`).
 pub struct System;
