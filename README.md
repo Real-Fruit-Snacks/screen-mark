@@ -31,6 +31,7 @@ On Wayland, bind a desktop shortcut to `screen-mark capture`.
 - **History** keeps up to 20 captures with editable markup. Turn it off in Settings.
 - **`screen-mark edit image.png`** opens a file. Omit the path to annotate a clipboard image.
 - **`screen-mark verify shot.png`** checks a [signed capture](docs/SIGNING.md). Signing is off until you turn it on in Settings.
+- **Retake with marks** in History takes a capture again with its arrows moved to where their buttons went; `screen-mark reshoot` does a whole folder ([Windows](docs/USAGE.md#retake-with-marks-and-reshoot)).
 
 Captures stay local unless you share them. No account or telemetry.
 
