@@ -78,6 +78,9 @@ windows = { version = "0.58", features = [
     "Win32_Security_Authorization",
     "Win32_UI_HiDpi",
     "Win32_Globalization",
+    # screen-mark reshoot (src/reshoot.rs): whether there is an unlocked
+    # desktop to take pictures of.
+    "Win32_System_StationsAndDesktops",
     # OCR (src/ocr/mod.rs): the Windows.Media.Ocr engine, called in-process.
     "Foundation",
     "Foundation_Collections",

@@ -61,6 +61,21 @@ pub enum Commands {
         untrust: Option<String>,
     },
 
+    /// Take the captures recorded in a folder again, with their marks put
+    /// back, and write them over their images (Windows only). An image
+    /// with a Redact or Pixelate box, anything the check for secrets
+    /// finds, or another program's window over it is left for a person
+    Reshoot {
+        /// The folder that holds the images and their recordings
+        /// (*.retake.json, saved from History)
+        folder: std::path::PathBuf,
+
+        /// Exit with a code for any image not taken again: 2 left for a
+        /// person, 3 not found (see docs/USAGE.md)
+        #[arg(long)]
+        ci: bool,
+    },
+
     /// Install screen-mark to your system (copies to AppData, adds Start Menu shortcut and PATH)
     Install,
 
