@@ -23,8 +23,8 @@
 //! [`Private`], whose `Debug` prints only the length, and are kept in
 //! History on this computer only. A window is known by its program's file
 //! name, its class and its frame, never its title. A capture with a Redact
-//! box keeps none of this, and one with a Pixelate box keeps no names (see
-//! `history::Editable::scrubbed`).
+//! box keeps none of this, only where it was on the screen, and one with a
+//! Pixelate box keeps no names (see `history::Editable::scrubbed`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;

@@ -1,7 +1,7 @@
 //! What History keeps of the UI elements recorded with a capture: the ones
 //! its marks anchor to, worked out again at every save, in a field 2.5.x
-//! reads past; nothing at all with a Redact box, no names with a Pixelate
-//! box or where the crop cuts an element.
+//! reads past; with a Redact box only where it was on the screen, no names
+//! with a Pixelate box or where the crop cuts an element.
 
 use std::time::{Duration, Instant};
 
@@ -200,27 +200,60 @@ fn every_save_resolves_the_marks_again() {
 }
 
 #[test]
-fn a_capture_with_a_redact_box_keeps_no_anchors_and_no_window() {
+fn a_capture_with_a_redact_box_keeps_only_where_it_was_on_the_screen() {
     let dir = scratch("redact");
     // The box over the edit box; an arrow at the button, clear of it.
+    let mut s = snapshot();
+    s.origin = (-1820, 80);
     let e = editable(
         vec![arrow_to(20.0, 20.0), redact(98.0, 58.0, 94.0, 28.0)],
-        Some(snapshot()),
+        Some(s),
     );
     let scrubbed = e.scrubbed();
-    assert_eq!(scrubbed.anchors, None);
-    kept(&dir, &e);
+    // No window and no element, so Retake with marks takes the same part
+    // of the screen again.
+    assert_eq!(
+        scrubbed.anchors,
+        Some(Snapshot {
+            origin: (-1820, 80),
+            windows: Vec::new(),
+            elements: Vec::new(),
+        })
+    );
+    let text = kept(&dir, &e);
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        value["anchors"]["region"],
+        serde_json::json!({"window": null, "x": -1820, "y": 80, "width": W, "height": H})
+    );
+    assert_eq!(value["anchors"]["windows"], serde_json::json!([]));
+    assert_eq!(value["anchors"]["elements"], serde_json::json!([]));
     for (path, bytes) in every_file(&dir) {
         for planted in [
             SAVE_NAME,
             FIELD_NAME,
             PROCESS,
             "MadeUpWindowClass",
-            "anchors",
+            "identity",
+            "dpi",
         ] {
             assert!(!holds(&bytes, planted), "{planted} in {}", path.display());
         }
     }
+    let back = load_editable(&dir.join("capture.png")).unwrap();
+    assert_eq!(back.anchors, scrubbed.anchors);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_capture_with_a_redact_box_and_no_walk_keeps_no_anchors() {
+    let dir = scratch("redact-no-walk");
+    let e = editable(
+        vec![arrow_to(20.0, 20.0), redact(98.0, 58.0, 94.0, 28.0)],
+        None,
+    );
+    assert_eq!(e.scrubbed().anchors, None);
+    assert!(!kept(&dir, &e).contains("anchors"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

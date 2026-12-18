@@ -565,3 +565,219 @@ pub fn window_over(placement: &Placement, windows: &[(Rect, u32)]) -> bool {
         .take(limit)
         .any(|(frame, pid)| !ours.contains(pid) && frame.intersects(&placement.region))
 }
+
+// ───────────── the recording `screen-mark reshoot` reads ─────────────
+
+/// How a recording's file name ends, beside its image: `login.png` and
+/// `login.retake.json`.
+pub const RECORDING_SUFFIX: &str = ".retake.json";
+
+/// The recording format's version. A reader refuses any other.
+pub const RECORDING_VERSION: u32 = 1;
+
+/// A capture's marks and what they are anchored to, saved beside its image
+/// on request, so `screen-mark reshoot` can take it again.
+///
+/// It is built from what History keeps (`history::Editable::scrubbed`),
+/// never from the overlay's marks: no mark a Redact box covers or the crop
+/// cut is in it, a capture with a Redact box keeps only where it was on the
+/// screen, and one with a Pixelate box no element names. It holds no
+/// pixels, and lists in words what it does hold (`holds`), for whoever
+/// opens it before sharing it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Recording {
+    pub version: u32,
+    /// The image it goes with: a file name in the same folder.
+    pub image: String,
+    /// What the file holds, in words.
+    pub holds: Vec<String>,
+    pub width: u32,
+    pub height: u32,
+    /// The marks, in the image's pixels.
+    pub annotations: Vec<Annotation>,
+    /// Where the capture was, and the elements its marks point at.
+    pub anchors: crate::anchors::Anchors,
+}
+
+/// "1 window", "3 windows".
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What a recording of `annotations` anchored by `anchors` holds, in words.
+fn holds(annotations: &[Annotation], anchors: &crate::anchors::Anchors) -> Vec<String> {
+    let s = &anchors.snapshot;
+    let mut holds = vec!["where the capture was on the screen".to_string()];
+    let named = s.windows.iter().filter(|w| w.identity.is_some()).count();
+    if named > 0 {
+        holds.push(format!(
+            "the program file name, window class, DPI and place of {}",
+            count(named, "window", "windows")
+        ));
+    }
+    let others = s.windows.len() - named;
+    if others > 0 {
+        holds.push(format!(
+            "where {} in front of it were",
+            count(others, "other window", "other windows")
+        ));
+    }
+    if !s.elements.is_empty() {
+        holds.push(format!(
+            "the control type, place and path of {}",
+            count(s.elements.len(), "UI element", "UI elements")
+        ));
+    }
+    let names = s.elements.iter().filter(|e| e.name.is_some()).count();
+    if names > 0 {
+        holds.push(format!(
+            "the names of {}, which can hold any text the program shows",
+            count(names, "UI element", "UI elements")
+        ));
+    }
+    let ids = s
+        .elements
+        .iter()
+        .filter(|e| e.automation_id.is_some())
+        .count();
+    if ids > 0 {
+        holds.push(format!(
+            "the AutomationIds of {}",
+            count(ids, "UI element", "UI elements")
+        ));
+    }
+    holds.push(format!(
+        "the kind, place, size and colour of {}",
+        count(annotations.len(), "mark", "marks")
+    ));
+    let texts = annotations
+        .iter()
+        .filter(|a| matches!(a, Annotation::Text { .. }))
+        .count();
+    if texts > 0 {
+        holds.push(format!(
+            "the words of {}",
+            count(texts, "Text mark", "Text marks")
+        ));
+    }
+    holds.push("no pixels of the capture".to_string());
+    holds
+}
+
+/// Where the recording of the image at `image` is kept: beside it, named
+/// after it.
+pub fn recording_path(image: &std::path::Path) -> std::path::PathBuf {
+    let stem = image
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    image.with_file_name(format!("{stem}{RECORDING_SUFFIX}"))
+}
+
+/// Whether `name` is a plain file name, with no folder in it.
+fn plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && std::path::Path::new(name)
+            .file_name()
+            .is_some_and(|n| n == std::ffi::OsStr::new(name))
+        && !name.contains(['/', '\\', ':'])
+}
+
+impl Recording {
+    /// The recording of a History capture, to be saved beside the image at
+    /// `image`: what `editable.scrubbed()` keeps of its marks and anchors.
+    /// `None` when it has no anchors (it can't be placed again) or no marks
+    /// left to put back.
+    pub fn of(editable: &crate::history::Editable, image: &std::path::Path) -> Option<Recording> {
+        let kept = editable.scrubbed();
+        if kept.annotations.is_empty() {
+            return None;
+        }
+        let anchors = kept
+            .anchors
+            .as_ref()?
+            .anchored(&kept.annotations, kept.width, kept.height);
+        let image = image.file_name()?.to_string_lossy().into_owned();
+        Some(Recording {
+            version: RECORDING_VERSION,
+            image,
+            holds: holds(&kept.annotations, &anchors),
+            width: kept.width,
+            height: kept.height,
+            annotations: kept.annotations,
+            anchors,
+        })
+    }
+
+    /// Whether it has a Redact or Pixelate box: a person checks those
+    /// before a retake leaves.
+    pub fn has_boxes(&self) -> bool {
+        self.annotations
+            .iter()
+            .any(|a| matches!(a, Annotation::Redact { .. } | Annotation::Pixelate { .. }))
+    }
+
+    /// Place it on the screen as `fresh` shows it (see `place`).
+    pub fn place(&self, fresh: &Snapshot, desktop: Rect) -> Result<Placement, Refusal> {
+        place(
+            self.width,
+            self.height,
+            &self.annotations,
+            &self.anchors.snapshot,
+            fresh,
+            desktop,
+        )
+    }
+
+    /// The file's contents: indented JSON, so `holds` can be read.
+    pub fn to_json(&self) -> Result<Vec<u8>, String> {
+        let mut json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        json.push(b'\n');
+        Ok(json)
+    }
+
+    /// Read a recording's file contents. One of another version, or naming
+    /// an image outside its own folder, is refused.
+    pub fn from_json(bytes: &[u8]) -> Result<Recording, String> {
+        #[derive(serde::Deserialize)]
+        struct Version {
+            version: Option<u32>,
+        }
+        let version = serde_json::from_slice::<Version>(bytes)
+            .map_err(|e| format!("it isn't a recording: {e}"))?
+            .version;
+        match version {
+            Some(RECORDING_VERSION) => {}
+            Some(v) if v > RECORDING_VERSION => {
+                return Err(format!(
+                    "recording version {v} needs a newer version of Screen Mark"
+                ))
+            }
+            _ => return Err("it isn't a recording Screen Mark knows".to_string()),
+        }
+        let recording: Recording =
+            serde_json::from_slice(bytes).map_err(|e| format!("it is damaged: {e}"))?;
+        if !plain_file_name(&recording.image) {
+            return Err("it names an image outside its folder".to_string());
+        }
+        if recording.width == 0 || recording.height == 0 {
+            return Err("it is for an empty image".to_string());
+        }
+        Ok(recording)
+    }
+
+    /// Write it beside the image at `image` (`recording_path`). Returns
+    /// where.
+    pub fn save_beside(&self, image: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        let path = recording_path(image);
+        std::fs::write(&path, self.to_json()?)
+            .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+        Ok(path)
+    }
+
+    /// Read the recording at `path`.
+    pub fn read(path: &std::path::Path) -> Result<Recording, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        Recording::from_json(&bytes)
+    }
+}
