@@ -2985,6 +2985,7 @@ impl ApplicationHandler for App {
         {
             self.scroll_cli_unused();
             event_loop.exit();
+            event_loop.set_control_flow(screen_mark::state::control_flow(true, None));
             return;
         }
 
@@ -3020,10 +3021,7 @@ impl ApplicationHandler for App {
             screen_mark::font::release_fallbacks();
         }
 
-        match wake {
-            Some(t) => event_loop.set_control_flow(ControlFlow::WaitUntil(t)),
-            None => event_loop.set_control_flow(ControlFlow::Wait),
-        }
+        event_loop.set_control_flow(screen_mark::state::control_flow(event_loop.exiting(), wake));
     }
 }
 
