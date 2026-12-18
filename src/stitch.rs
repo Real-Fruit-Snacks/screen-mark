@@ -44,9 +44,13 @@
 //! - The frame is matched against what is already stitched, near where the
 //!   last placed frame was, and then anywhere (the user scrolled far back
 //!   up). An offset counts only when at least a few rows with detail line
-//!   up, so a blank stretch matches nothing. More than one offset that fits
-//!   (rows that repeat, as in a table) drops the frame rather than guess;
-//!   none drops it too. Either way what is stitched is kept.
+//!   up, so a blank stretch matches nothing. When more than one place
+//!   fits, the cells that differ beyond the tolerance decide: lines that
+//!   only look alike (numbered lines whose text repeats, as in a log or a
+//!   list) differ there at every wrong place and not at the right one. Rows
+//!   that truly repeat (a table with the same row over and over) leave no
+//!   place clearly closer, and the frame is dropped rather than guessed; no
+//!   place that fits drops it too. Either way what is stitched is kept.
 //! - Frames inside what is stitched, or above where it started, add
 //!   nothing: only scrolling down adds rows.
 //!
@@ -77,6 +81,10 @@ const TOLERANCE_PER_PIXEL: u32 = 40;
 /// of them may differ.
 const SAMPLES: usize = 8;
 const SAMPLE_MISSES: usize = 2;
+/// Of several places that fit, every one but the winner must have this many
+/// changed cells more than twice the winner's rate over as many rows: a
+/// margin over noise.
+const CLEARLY_MORE: u64 = 2;
 /// Rows in each chunk of the stitched image after the first frame's.
 const CHUNK_ROWS: usize = 512;
 
@@ -505,7 +513,9 @@ impl Stitcher {
 
     /// One offset, more than one that fits, or none. Offsets next to each
     /// other are one place seen a row off (soft edges match a row away);
-    /// of those the one with the smallest difference wins.
+    /// of those the one with the smallest difference wins. Of several
+    /// places, the one with clearly fewer cells changed beyond the
+    /// tolerance wins, or none does.
     fn choose(&self, new: &Rows, found: &[Candidate]) -> Choice {
         let Some(best) = found.iter().min_by_key(|c| c.mismatched) else {
             return Choice::None;
@@ -515,9 +525,63 @@ impl Stitcher {
             .iter()
             .filter(|c| c.mismatched <= best.mismatched + slack)
             .collect();
-        if near.windows(2).any(|w| w[1].p != w[0].p + 1) {
-            return Choice::Many;
+        let picks: Vec<&Candidate> = near
+            .chunk_by(|a, b| b.p == a.p + 1)
+            .map(|place| self.closest(new, place))
+            .collect();
+        let [first, rest @ ..] = picks.as_slice() else {
+            return Choice::None;
+        };
+        if rest.is_empty() {
+            return Choice::One(first.p);
         }
+        // Rows that differ in a few cells match, so a caret or a spinner
+        // doesn't break a match. Lines that only look alike match that way
+        // too, at every place their text repeats; at the wrong places their
+        // numbers or words differ beyond the tolerance, at the right one
+        // nothing does.
+        let changed: Vec<(i64, u64, u64)> = picks
+            .iter()
+            .map(|c| {
+                let (cells, rows) = self.changed_cells(new, c);
+                (c.p, cells, rows)
+            })
+            .collect();
+        let (p, cells, rows) = *changed
+            .iter()
+            .min_by(|a, b| (a.1 * b.2).cmp(&(b.1 * a.2)))
+            .expect("two places or more");
+        // Every other place has at least twice the winner's changed cells
+        // per row, and a few more than that.
+        let clearly = changed
+            .iter()
+            .filter(|o| o.0 != p)
+            .all(|&(_, o_cells, o_rows)| {
+                o_cells * rows >= 2 * cells * o_rows + CLEARLY_MORE * rows
+            });
+        if clearly {
+            Choice::One(p)
+        } else {
+            Choice::Many
+        }
+    }
+
+    /// Cells of the frame's rows that differ from the canvas beyond the
+    /// tolerance where `c` puts them, and how many rows that counts over.
+    fn changed_cells(&self, new: &Rows, c: &Candidate) -> (u64, u64) {
+        let (y0, y1) = c.rows;
+        let cells = (y0..y1)
+            .map(|y| {
+                let row = self.canvas_rows.row((c.p + y as i64) as usize);
+                self.grid.changed(new.row(y), row) as u64
+            })
+            .sum();
+        (cells, (y1 - y0) as u64)
+    }
+
+    /// Of neighbouring offsets (one place seen a row off), the one with the
+    /// smallest mean difference.
+    fn closest<'c>(&self, new: &Rows, place: &[&'c Candidate]) -> &'c Candidate {
         let difference = |c: &Candidate| -> (u64, u64) {
             let (y0, y1) = c.rows;
             let sum = (y0..y1)
@@ -533,9 +597,9 @@ impl Stitcher {
                 .sum();
             (sum, (y1 - y0) as u64)
         };
-        let mut pick = near[0];
+        let mut pick = place[0];
         let mut pick_diff = difference(pick);
-        for &c in &near[1..] {
+        for &c in &place[1..] {
             let d = difference(c);
             // Mean difference per row: sum_a / rows_a < sum_b / rows_b.
             if d.0 * pick_diff.1 < pick_diff.0 * d.1 {
@@ -543,7 +607,7 @@ impl Stitcher {
                 pick_diff = d;
             }
         }
-        Choice::One(pick.p)
+        pick
     }
 
     /// Put a frame that lined up at canvas row `p`. `top` and `bottom` are
@@ -728,6 +792,19 @@ impl Grid {
         self.differ(a, b, self.loose_cells)
     }
 
+    /// How many cells of two rows are further apart than the tolerance.
+    fn changed(&self, a: Row<'_>, b: Row<'_>) -> usize {
+        let tol = self.tolerance;
+        if a.hi.saturating_sub(b.lo).max(b.hi.saturating_sub(a.lo)) <= tol {
+            return 0;
+        }
+        a.cells
+            .iter()
+            .zip(b.cells)
+            .filter(|(x, y)| x.abs_diff(**y) > tol)
+            .count()
+    }
+
     /// The rows (after the first) that differ from the row above: text,
     /// edges, anything with height. Blank stretches have none.
     fn find_detail(&self, rows: &Rows, out: &mut Vec<u32>) {
@@ -741,9 +818,20 @@ impl Grid {
 
     fn in_place(&self, old: &Rows, new: &Rows) -> InPlace {
         let h = old.len();
-        let changed: Vec<bool> = (0..h)
-            .map(|y| self.mismatch(old.row(y), new.row(y)))
-            .collect();
+        let loose = Self::compare(h, |y| self.mismatch(old.row(y), new.row(y)));
+        if !loose.unchanged {
+            return loose;
+        }
+        // Lines that only look alike (numbered lines whose text repeats)
+        // match with a few changed cells after a scroll by exactly their
+        // repeat. Their numbers still differ beyond the tolerance, on rows
+        // all down the view, where a caret or a spinner changes a band.
+        Self::compare(h, |y| self.differ(old.row(y), new.row(y), 0))
+    }
+
+    /// Which of `h` rows changed, by `changed`, as `InPlace`.
+    fn compare(h: usize, changed: impl Fn(usize) -> bool) -> InPlace {
+        let changed: Vec<bool> = (0..h).map(changed).collect();
         let top = changed.iter().take_while(|c| !**c).count();
         if top == h {
             return InPlace {

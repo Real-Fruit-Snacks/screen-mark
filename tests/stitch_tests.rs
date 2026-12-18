@@ -743,3 +743,87 @@ fn same_view_allows_small_changes_but_not_a_scroll() {
     assert!(!same_view(a.frame(), page.rows(108, H).frame()));
     assert!(!same_view(a.frame(), page.rows(100, H - 4).frame()));
 }
+
+/// Numbered lines whose text repeats every five lines, as in a log, a list
+/// or code: only the line numbers tell line 3 from line 8. A line is 20 px,
+/// so the shape repeats every 100 px.
+fn numbered(h: u32) -> Img {
+    let mut img = Img::blank(W, h, [255, 255, 255]);
+    let mut line = 0;
+    while (line + 1) * 20 <= h {
+        let y = line * 20 + 4;
+        // The number, three digits, each drawn from its four bits.
+        let digits = [line / 100 % 10, line / 10 % 10, line % 10];
+        for (i, d) in digits.iter().enumerate() {
+            let x = 14 + i as u32 * 9;
+            img.fill(x, y, 2, 12, [30, 30, 30]);
+            for bit in 0..4 {
+                if d & (1 << bit) != 0 {
+                    img.fill(x + 2, y + bit * 3, 5, 2, [30, 30, 30]);
+                }
+            }
+        }
+        // The text after it: one of five shapes.
+        let mut rng = Rng::new(1000 + (line % 5) as u64);
+        let line_end = rng.range(W / 2, W - W / 20 - 12);
+        let mut x = 60;
+        while x + 10 < line_end {
+            let gw = rng.range(3, 8);
+            img.fill(x, y, gw, 12, [40, 40, 40]);
+            x += gw + rng.range(3, 6);
+        }
+        line += 1;
+    }
+    img
+}
+
+#[test]
+fn numbered_lines_whose_text_repeats_line_up_by_their_numbers() {
+    let page = numbered(1400);
+    // Steps of 70 to 140 px, three of them exactly the 100 px the text
+    // repeats over.
+    let tops = [0, 70, 170, 230, 330, 450, 560, 660, 790, 900, 1020, 1160];
+    let frames = views(&page, &tops);
+    let mut st = start(&frames[0], 100_000);
+    for (i, f) in frames.iter().enumerate().skip(1) {
+        assert_eq!(
+            st.push(f.frame()).unwrap(),
+            Step::Grew(tops[i] - tops[i - 1]),
+            "frame {i}"
+        );
+    }
+    let out = st.finish(End::Finished);
+    assert_eq!(out.status, Status::Finished);
+    assert_eq!(Img::of(&out), page);
+}
+
+#[test]
+fn numbered_lines_drawn_again_each_frame_still_line_up() {
+    let page = numbered(1200);
+    let tops = [0, 100, 160, 260, 380, 480, 600, 700, 820, 960];
+    let frames: Vec<Img> = tops
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| redraw(&page.rows(t, H), i as u64))
+        .collect();
+    let mut st = start(&frames[0], 100_000);
+    let steps = feed(&mut st, &frames[1..]);
+    for (i, s) in steps.iter().enumerate() {
+        assert_eq!(*s, Step::Grew(tops[i + 1] - tops[i]), "frame {}", i + 1);
+    }
+    let out = st.finish(End::Finished);
+    assert_eq!(out.status, Status::Finished);
+    assert!(close(&Img::of(&out), &page, 30));
+}
+
+#[test]
+fn a_scroll_by_exactly_the_repeat_is_not_the_same_view() {
+    let page = numbered(800);
+    let a = page.rows(100, H);
+    assert!(!same_view(a.frame(), page.rows(200, H).frame()));
+    assert!(!same_view(a.frame(), page.rows(300, H).frame()));
+    let mut caret = a.clone();
+    caret.fill(100, 120, 2, 16, [0, 0, 0]);
+    assert!(same_view(a.frame(), caret.frame()));
+    assert!(same_view(a.frame(), redraw(&a, 1).frame()));
+}
