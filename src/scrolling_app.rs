@@ -118,7 +118,13 @@ impl App {
         };
         let auto = self.scroll_cli.as_ref().is_some_and(|o| o.auto);
         // The worker waits for the overlay to leave the screen before its
-        // first grab (`scroll_session::START_DELAY`).
+        // first grab (`scroll_session::START_DELAY`), but Windows fades a
+        // closed window out, and on a busy PC the fade can outlast the wait:
+        // the first frame then shows the overlay's selection outline. Out of
+        // grabs, the overlay can't show in one however long it takes to go.
+        if let Some(window) = &self.overlay_window {
+            scroll_frame::keep_out_of_grabs(window);
+        }
         self.close_overlay();
         let (finish_key, cancel_key) = self.register_session_keys();
         let grab = plan.layout.grab;

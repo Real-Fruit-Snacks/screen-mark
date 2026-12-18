@@ -1,7 +1,11 @@
 //! The windows of a scrolling capture: a thin frame around the area being
 //! grabbed, and a bar of controls with the height so far. Every one of them
 //! is outside the area (`scroll_session::layout`), so no grab can show them,
-//! and none takes focus from the app being scrolled.
+//! and none takes focus from the app being scrolled. On Windows they are
+//! also kept out of every screen grab (`WDA_EXCLUDEFROMCAPTURE`, Windows 10
+//! 2004 and later), so a window that ends up over the area anyway, such as
+//! one Windows resized when it crossed to a monitor with another scale,
+//! still can't show in the image.
 //!
 //! The frame is four thin windows rather than one with a hole: a window the
 //! size of the area would sit over it, and a click meant for the app could
@@ -478,6 +482,7 @@ impl Pane {
                 .create_window(attrs)
                 .map_err(|e| format!("couldn't open a window: {e}"))?,
         );
+        keep_out_of_grabs(&window);
         // winit creates the window on the primary monitor, then moves it;
         // crossing to a monitor with another DPI rescales it.
         let _ = window.request_inner_size(size);
@@ -715,6 +720,30 @@ impl FrameWindows {
             .collect()
     }
 }
+
+/// Keep the window out of screen grabs, this app's own included: Windows
+/// leaves it out of every capture and shows what is under it instead.
+/// Before Windows 10 2004 the call fails and the window stays in grabs.
+/// Elsewhere it does nothing.
+#[cfg(target_os = "windows")]
+pub fn keep_out_of_grabs(window: &Window) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    };
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(h) = window.window_handle() {
+        if let RawWindowHandle::Win32(w) = h.as_raw() {
+            let hwnd = HWND(w.hwnd.get() as *mut core::ffi::c_void);
+            if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } {
+                tracing::debug!("Scrolling capture window stays in screen grabs: {e}");
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn keep_out_of_grabs(_window: &Window) {}
 
 #[cfg(target_os = "windows")]
 fn no_activate(window: &Window) {
