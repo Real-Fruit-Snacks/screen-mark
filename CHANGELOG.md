@@ -2,10 +2,59 @@
 
 Changes to Screen Mark for Windows and Linux.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-18
 
+3.0 reads a 2.5 config and History as they are. History entries made by 3.0 open in 2.5.x, which ignores what it doesn't know: marking one up again there drops the UI elements it recorded.
+
+### Capture
+
+- Scrolling capture: draw an area and press `PageDown` or the new toolbar button, then scroll. Screen Mark stitches what passes through the area into one tall image, with sticky headers and footers once, and opens it in the editor. *Auto-scroll* on its controls scrolls for you: through the app's own scrolling where Windows' UI Automation offers it, and with the mouse wheel otherwise (browsers, Electron apps, X11). It stops at the end of the content, or when you move the mouse. It is also in the tray menu, can have a hotkey (unbound until you set one), and runs from a terminal as `screen-mark capture --scroll`, with `--auto`, `--clipboard`, `--save` and `--delay`. It isn't available on Wayland.
+- `Ctrl+Alt+Enter` finishes a scrolling capture and `Ctrl+Alt+Esc` cancels it, from any app and only while one runs. They have their own section in Settings › Keys.
+- Window capture takes a window that another window covers from the window itself on Windows 10 version 2004 and later, so whatever was in front of it is no longer in the picture. Its menus and tooltips are left out and its title bar looks inactive; a window that nothing covers, or only its own open menu, is taken from the screen as before. When a covered window can't be captured on its own (it blocks capture, has closed, changed size or sends no picture in time), the overlay keeps what the screen showed, says why, and stays open.
+- Enter, Ctrl+C and the other capture keys take the window under the pointer in window capture, the same way a click does.
+- The usage guide explains how to capture a whole web page with the browser's own tool and mark it up in Screen Mark.
+
+### Retake with marks
+
+- Settings › Capture has *Record UI elements with my captures*, off by default and Windows only. A region or window capture then reads the buttons, fields and lists of the window under the pointer and the one in front, and History keeps the ones its arrows, boxes and step markers point at, names included, on this computer only. A capture with a Redact box keeps none, and one with a Pixelate box keeps no names.
+- Retake with marks (Windows): History (`R`) and the tray take a capture with recorded UI elements again on the screen as it is now, moving each arrow, step number, rectangle, ellipse and highlight to where its element went. The overlay holds the capture until you have checked the marks, with Redact and Pixelate boxes outlined, and names any mark whose element it couldn't find.
+- *Save with recording...* in History saves a copy with `name.retake.json` beside it. The recording holds no pixels and nothing under a Redact box. It holds the names of the elements the marks point at, unless the capture has a Pixelate box, and says what it holds.
+- `screen-mark reshoot <folder>` (Windows) takes those captures again and writes them over their images. It leaves for a person any with a Redact or Pixelate box, a secret found, no OCR engine, or another program's window over it. `--ci` exits 2 or 3 when one isn't taken again, and 4 without an unlocked desktop.
+
+### Privacy
+
+- Before Copy, Save, Pin, Upload or Send in the overlay or the editor, Screen Mark reads the capture as it will leave and warns about what looks like a private key, API key or token, password, card number or email address. What it found is outlined. `X` (the Redact tool's key) covers it all as one undo step, and pressing the action again goes ahead anyway. Turn it off in Settings › Capture or with `check_for_secrets = false`. The screenshot hotkeys, *Copy as soon as a region is drawn*, the command line, History and pins aren't checked.
+- Upload's "Click Upload again" question comes after the check for secrets, and any change to the capture withdraws it.
 - History no longer keeps what a Redact box covers. The copy it keeps for *Mark up* is blacked out under each box, and annotations under a box or cut by the selection's edge are drawn into the picture instead of staying editable. Captures already in History are left as they are.
 - OCR reads the capture with Redact boxes applied, so it no longer copies text a box covers.
+
+### Signed captures
+
+- With *Sign the files I save* on in Settings › Capture, every PNG, WebP or BMP you save carries a signature over its pixels and a record of its marks, crop, time and version. It's off by default because one public key links every signed file you share. JPEG files and copies are never signed. See docs/SIGNING.md.
+- `screen-mark verify shot.png` says whether a saved capture is unsigned, invalid, or valid from an unknown key or from a key you marked as known with `--trust`.
+
+### Big images
+
+- Marking up an image keeps it at its own size: one bigger than the screen is shown zoomed out to fit, and copied, saved, pinned, uploaded, sent and kept in History at full size.
+- In the editor, `Ctrl` + wheel zooms about the pointer, `Space` + drag or the middle button moves the image, and `Ctrl+0` / `Ctrl+1` zoom to fit and to 100% (`zoom_fit` and `zoom_100` in `[keys]`, rebindable in Settings › Keys). Zoomed out, a Redact box covers every screen pixel that would show any of what it hides.
+- Screen Mark opens, saves and keeps images up to 65,535 pixels a side and 134 million pixels in all. A bigger file or clipboard image is refused with its size, before it is read.
+- Saving refuses a format too small for the capture (WebP 16,383 pixels a side, JPEG 65,535, a BMP file 4 GB) before any file is made, and offers PNG. The save dialog offers only the formats that can hold the capture.
+- A failed save leaves no empty file behind, and the capture isn't lost: it is kept in History, or with History off the dialog offers PNG again.
+- History keeps a real PNG of a capture saved as JPEG, WebP or BMP. Entries 2.5.1 kept under the wrong name show, copy and open again.
+- History opens at once and fills in its thumbnails as they are read. A very tall capture shows its top, in History and in the popup, and a file that can't be read shows "Can't show".
+- A pin bigger than the screen opens fit to it, and scrolls and zooms.
+- Imgur upload stops before sending a capture over 10 MB as a PNG, and says how big it is.
+- Zoomed out on a very large image, a Pixelate box no longer makes the editor lag, and the window pixels at the edge of the view that take in part of the box are pixelated too.
+
+### Text
+
+- OCR works on Linux through a system Tesseract when one is installed. Without Tesseract, OCR says what to install, and a missing language pack is reported separately from a missing program.
+- OCR reads captures bigger than the engine accepts in overlapping tiles at full size, instead of shrinking them, so text in very wide or tall captures stays readable.
+- Copy text (OCR) ignores a held key and a key that was already down when the overlay got focus, like Copy and Save.
+
+### Settings
+
+- Settings › General, Capture and Toolbar scroll, with the mouse wheel, the keyboard and screen readers, to make room for the new switches.
 
 ## [2.5.1] - 2026-12-13
 

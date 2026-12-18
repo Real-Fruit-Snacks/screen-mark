@@ -63,7 +63,7 @@ Exit code 1 means a file couldn't be read or written, and 2 that the command its
 ```
 [!] Valid, from an unknown key.
     Key fingerprint: 19c2d585dafc0801a2a4276adc168975f0299ea407b863e3d717fd8da228383f
-    Signed 2026-12-17T04:12:29Z by Screen Mark 2.5.1
+    Signed 2026-12-17T04:12:29Z by Screen Mark 3.0.0
     Image: 640 x 400, captured from the screen
     Crop: 640 x 400 at 312, 180 of 1920 x 1080
     Marks: 2 (1 redact, 1 arrow)
@@ -119,7 +119,7 @@ The signature covers the manifest's bytes as they are, so a checker never has to
 **The manifest:**
 
 ```json
-{"format":"screen-mark-manifest/1","app_version":"2.5.1","time":"2026-12-17T04:12:29Z",
+{"format":"screen-mark-manifest/1","app_version":"3.0.0","time":"2026-12-17T04:12:29Z",
  "image":{"width":640,"height":400,"sha256":"8954976d..."},"source":"screen",
  "crop":{"x":312,"y":180,"width":640,"height":400,"source_width":1920,"source_height":1080},
  "marks":[{"kind":"redact","top_left":{"x":10.0,"y":10.0},"size":{"width":8.0,"height":6.0},"color":{"r":0.0,"g":0.0,"b":0.0,"a":1.0}}, ...],

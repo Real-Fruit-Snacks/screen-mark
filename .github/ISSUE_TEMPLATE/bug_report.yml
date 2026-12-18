@@ -13,7 +13,7 @@ body:
     attributes:
       label: Screen Mark version
       description: Run `screen-mark --version` or enter the release tag.
-      placeholder: v2.5.1
+      placeholder: v3.0.0
     validations:
       required: true
 
