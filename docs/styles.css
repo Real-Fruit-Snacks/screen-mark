@@ -4,9 +4,10 @@
   --blue: var(--rfs-steel-ink);
   --orange: var(--rfs-beacon-ink);
   --line: 1px solid var(--rfs-line);
-  --art: url("assets/afterglow-dark-static.png");
+  --art: url("assets/afterglow.webp");
+  --subject: 55.9%;
 }
-:root[data-theme=light] { --art: url("assets/afterglow-light-static.png") }
+:root[data-theme=light] { --art: url("assets/alpine-day.webp"); --subject: 63% }
 body { font: 500 1rem/1.55 var(--rfs-font-sans); background: var(--rfs-bg); color: var(--ink) }
 h1,h2,h3,p,ul,figure { margin: 0 }
 h1,h2,h3 { font-weight: 750; text-wrap: balance; line-height: 1.1 }
@@ -41,7 +42,7 @@ nav { min-height: 76px; gap: 30px }
 #theme { border: var(--line) }
 #theme:hover,.buttons button:enabled:hover { background-color: var(--rfs-raised) }
 [data-theme=light] #theme svg:first-child,[data-theme=dark] #theme svg:last-child { display: none }
-.hero { position: relative; overflow: clip; isolation: isolate; border-bottom: var(--line) }
+.hero { container-type: inline-size; position: relative; overflow: clip; isolation: isolate; border-bottom: var(--line) }
 .hero .wrap { position: relative; min-height: clamp(475px,42vw,555px); display: flex; align-items: center }
 .intro { position: relative; padding-block: 76px; z-index: 1; width: 51% }
 .kicker { display: flex; align-items: center; gap: 12px; color: var(--blue); font: 650 .8rem/1.4 var(--rfs-font-mono); text-transform: uppercase; letter-spacing: .075em }
@@ -54,20 +55,23 @@ h1 { font: 850 clamp(4rem,7.45vw,6.15rem)/1.02 var(--rfs-font-display); text-tra
 .meta,.sub,.features p,.packages p,details p,dd,.privacy { color: var(--rfs-mute) }
 .meta { font-size: .925rem }
 .meta span { margin: 0 5px }
+.meta a { white-space: nowrap }
 .landscape {
-  position: absolute; right: -18%; width: 94%; height: 100%;
-  background: var(--art) 54% center / cover no-repeat;
-  mask-image: linear-gradient(90deg,transparent 0%,#0002 16%,black 43%,black 94%,transparent 100%);
+  position: absolute; left: 44%; width: min(830px, 50cqw + 6%); height: 100%;
+  background: var(--art) var(--subject) center / cover no-repeat;
+  mask-image: linear-gradient(90deg in oklab, transparent 7%, #0002 16%, black 34%);
   pointer-events: none;
 }
-.frame { position: absolute; top: 13%; left: 54%; width: 36%; aspect-ratio: 4/3; transform: translateX(-50%); border: 1.5px solid white; box-shadow: 0 0 0 1px #0005,0 0 0 1500px #02071330 }
+.frame { position: absolute; top: 48%; left: var(--subject); width: min(50%, 390px); aspect-ratio: 4/3; transform: translate(-50%,-50%); border: 2px solid var(--rfs-beacon-ink-dark); box-shadow: 0 0 0 1px #05050799,0 0 0 1500px #02071338 }
+/* The daylight sun sits higher in the valley. Keep the frame clear of it. */
+:root[data-theme=light] .frame { top: 42% }
 .frame i { position: absolute; width: 14px; height: 14px; border: solid white; filter: drop-shadow(0 1px 1px #0006) }
 .frame i:nth-of-type(1) { left:-3px; top:-3px; border-width: 4px 0 0 4px }
 .frame i:nth-of-type(2) { right:-3px; top:-3px; border-width: 4px 4px 0 0 }
 .frame i:nth-of-type(3) { right:-3px; bottom:-3px; border-width: 0 4px 4px 0 }
 .frame i:nth-of-type(4) { left:-3px; bottom:-3px; border-width: 0 0 4px 4px }
-.size { position: absolute; bottom: calc(100% + 12px); background: #08080be8; color: #fff; font: 500 12px var(--rfs-font-mono); border-radius: 4px; padding: 5px 9px; left: -2px }
-.arrow { width: 32%; position: absolute; bottom: -19%; right: -15%; stroke: #ff823b; stroke-width: 8; stroke-linecap: square; fill: none; filter: drop-shadow(0 2px 2px #0009) }
+.size { position: absolute; bottom: calc(100% + 12px); background: #08080b; color: #f4f5f8; font: 500 12px var(--rfs-font-mono); border-radius: 4px; padding: 5px 9px; left: -2px }
+.arrow { width: 32%; position: absolute; bottom: -19%; right: -15%; stroke: #f06e2b; stroke-width: 8; stroke-linecap: square; fill: none; filter: drop-shadow(0 2px 2px #0009) }
 .shortcuts,.features { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 36px }
 .shortcuts { padding: 36px 0; position: relative; border-bottom: var(--line) }
 #how { top: 0 }
@@ -86,8 +90,13 @@ h1 { font: 850 clamp(4rem,7.45vw,6.15rem)/1.02 var(--rfs-font-display); text-tra
 .canvas-area { position: relative; background: var(--rfs-bg) }
 canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; aspect-ratio: 2; outline-offset: -3px !important }
 #text { position: absolute; padding: 10px; color: var(--ink); background: var(--rfs-bg); width: min(94%,260px); border-radius: 5px; border: var(--line); font: 600 1rem var(--rfs-font-sans) }
-#colors button::before { content: ""; width: 25px; height: 25px; background: var(--swatch); border-radius: 4px; box-shadow: inset 0 0 0 1px #0002 }
+#colors button::before { grid-area: 1 / 1; forced-color-adjust: none; content: ""; width: 25px; height: 25px; background: var(--swatch); border-radius: 4px; box-shadow: inset 0 0 0 1px #0002 }
 #colors button[aria-pressed=true] { background: transparent; box-shadow: inset 0 0 0 2px var(--ink) }
+#colors button[aria-pressed=true]::after {
+  content: ""; grid-area: 1 / 1; width: 13px; height: 7px;
+  border: solid var(--tick); border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg); forced-color-adjust: none;
+}
 .help { gap: 18px; padding: 14px 20px; border-top: var(--line); color: var(--rfs-mute) }
 .help strong { white-space: nowrap; color: var(--blue) }
 #hint { overflow-wrap: anywhere }
@@ -120,8 +129,8 @@ footer { border-top: var(--line); font-size: .9rem }
 footer .wrap { gap: 14px 24px; flex-wrap: wrap; padding-block: 28px }
 footer .brand { font-size: 1.06rem }
 footer a { color: var(--rfs-mute) }
-@media (min-width: 1700px) {
-  .landscape { right: -23%; width: 104%; mask-image: linear-gradient(90deg,transparent,#0002 16%,black 43%,black 82%,transparent) }
+@container (min-width: 1518px) {
+  .landscape { mask-image: linear-gradient(90deg in oklab,transparent 7%,#0002 16%,black 34%,black 92%,transparent) }
 }
 @media (max-width: 1100px) {
   #shortcuts { grid-template-columns: repeat(3, 1fr) }
@@ -129,21 +138,25 @@ footer a { color: var(--rfs-mute) }
 @media (max-width: 1030px) {
   .shortcuts .icon { display: none }
   .intro { width: 54% }
-  .landscape { mask-image: linear-gradient(90deg, transparent 5%, #0002 21%, black 41%) }
+  .landscape { mask-image: linear-gradient(90deg in oklab, transparent 12%, black 31%) }
   .intro .rfs-btn { padding-inline: 12px; font-size: .93rem }
-  .frame { width: 41%; top: 14%; min-height: 56% }
+  .frame { width: 54%; top: 44.5% }
   .lead { width: 89% }
   .buttons { gap: 2px }
   .bar { padding: 12px; gap: 8px }
   .buttons button { width: 40px; height: 40px }
+}
+@media (min-width: 881px) and (max-width: 1030px) {
+  :root[data-theme=light] .frame { width: 48% }
 }
 @media (max-width: 880px) {
   .hero .wrap { flex-direction: column; align-items: start }
   .intro { width: 100%; padding: 48px 0 0 }
   h1 { font-size: clamp(3.7rem,12.5vw,6.2rem) }
   .lead { max-width: 34em; width: 100% }
-  .landscape { position: relative; right: auto; width: 114%; margin: -16px -7% 0; aspect-ratio: 2; height: auto; mask-image: linear-gradient(0deg,black 81%,transparent) }
-  .frame { top: 14%; width: 36%; min-height: 0 }
+  .landscape { position: relative; left: auto; width: 100cqw; margin: 8px calc(50% - 50cqw) 0; aspect-ratio: 2; height: auto; mask-image: linear-gradient(0deg in oklab,black 84%,transparent) }
+  .frame { top: 48%; width: 36% }
+  :root[data-theme=light] .frame { top: 46% }
   .shortcuts,.features { gap: 16px }
   .shortcuts h3 { font-size: 1rem }
   .shortcuts article { font-size: .85rem }
@@ -183,9 +196,9 @@ footer a { color: var(--rfs-mute) }
   .intro .rfs-btn { flex: 1 0 auto; padding-inline: 10px; gap: 6px; font-size: .92rem }
   .intro .rfs-btn:last-child .icon { display: none }
   .meta { font-size: .86rem }
-  .landscape { aspect-ratio: 1.6; margin-top: 0 }
-  .frame { width: 43%; top: 16% }
-  .landscape { margin-top: 5px }
+  .landscape { aspect-ratio: 1.6 }
+  .frame { width: 43%; top: 49% }
+  :root[data-theme=light] .frame { top: 47% }
   .size { font-size: 10px; bottom: calc(100% + 6px); padding: 3px 6px }
   .shortcuts article div { font-size: .84rem }
   .shortcuts h3 { font-size: .89rem }
@@ -193,7 +206,7 @@ footer a { color: var(--rfs-mute) }
   .bar { padding: 8px }
   #palette { grid-template-columns: repeat(5,1fr); gap: 2px }
   .studio .buttons:last-child { gap: 12px }
-  #colors { gap: 8px }
+  #colors { gap: 8px; justify-content: center }
   .buttons .icon { width: 21px; height: 21px }
   #shortcuts { font-size: .9rem; gap: 10px 8px }
   #shortcuts li { gap: 6px }
@@ -205,10 +218,19 @@ footer a { color: var(--rfs-mute) }
   .meta span { margin: 0 1px }
   .navlinks a { font-size: .84rem }
   .buttons button { width: 37px }
+  #colors { gap: 6px }
+}
+@media (forced-colors: active) {
+  .buttons button { border: 1px solid ButtonText }
+  .buttons button[aria-pressed=true] { border: 3px double Highlight }
+  .buttons button:disabled { border-color: GrayText }
+  .landscape { display: none }
+  .hero .wrap { min-height: 0 }
+  .intro { padding-bottom: 32px }
 }
 @media (prefers-reduced-motion: no-preference) {
   main { scroll-behavior: smooth }
-  .buttons button, summary .icon { transition: transform 250ms var(--rfs-ease-detent), background-color 150ms linear }
+  .buttons button, summary .icon { transition: transform 250ms var(--rfs-ease-detent) }
   .buttons button:enabled:active { transform: scale(.92) }
   .frame { animation: select-region 520ms var(--rfs-ease) both }
   .arrow { animation: draw-arrow 400ms 300ms var(--rfs-ease) both; transform-origin: 94% 94% }

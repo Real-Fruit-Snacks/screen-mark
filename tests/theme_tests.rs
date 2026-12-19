@@ -1,4 +1,4 @@
-//! The palette is Cyclorama Dawn v3.0.0 (Real-Fruit-Snacks/rfs-brand). These tests pin the
+//! The palette is Cyclorama Dawn v3.3.0 (Real-Fruit-Snacks/rfs-brand). These tests pin the
 //! values that are verbatim from the brand tokens and check its one hard rule:
 //! every accent passes WCAG AA (>= 4.5:1) as text on the page background.
 
@@ -66,6 +66,8 @@ fn accents_pass_aa_on_every_surface_in_both_modes() {
         theme::set_mode(mode);
         for (name, fg) in [
             ("accent", theme::accent()),
+            ("selection", theme::selection()),
+            ("signal", theme::signal()),
             ("accent_alt", theme::accent_alt()),
             ("red", theme::red()),
             ("text_normal", theme::text_normal()),
@@ -82,6 +84,13 @@ fn accents_pass_aa_on_every_surface_in_both_modes() {
             }
         }
         // Text on an accent-filled control.
+        assert!(contrast(theme::on_selection(), theme::selection()) >= 4.5);
+        assert!(contrast(theme::text_on_accent(), theme::beacon()) >= 4.5);
+        assert!(contrast(theme::border_strong(), theme::bg_1()) >= 3.);
+        assert!(contrast(theme::accent(), theme::bg_2()) >= 4.5);
+        for surface in [theme::bg_2(), theme::bg_3()] {
+            assert!(contrast(theme::red(), surface) >= 4.5);
+        }
         let c = contrast(theme::text_on_accent(), theme::accent());
         assert!(c >= 4.5, "{mode:?}: text_on_accent on accent is {c:.2}:1");
 
@@ -122,10 +131,37 @@ fn horizon_rule_runs_steel_to_beacon_in_both_modes() {
 }
 
 #[test]
+fn notification_bars_match_their_meaning() {
+    use screen_mark::toast::{render, Kind, Spec};
+    let _mode = MODE.lock().unwrap_or_else(|e| e.into_inner());
+    for (mode, steel, mint) in [
+        (ThemeMode::Dark, (0x74, 0xb8, 0xe8), (0x3d, 0xdc, 0x97)),
+        (ThemeMode::Light, (0x16, 0x46, 0x69), (0x12, 0x72, 0x47)),
+    ] {
+        theme::set_mode(mode);
+        for (kind, expected) in [
+            (Kind::Success, mint),
+            (Kind::Info, steel),
+            (Kind::Error, theme::red()),
+        ] {
+            let bar = render(&Spec::new(kind, "Capture", "Example"), 1.);
+            let pixel = bar.pixel(2, 18).unwrap();
+            assert_eq!((pixel.red(), pixel.green(), pixel.blue()), expected);
+        }
+    }
+    theme::set_mode(ThemeMode::Dark);
+}
+
+#[test]
 fn annotation_presets_are_five_and_distinct() {
     use screen_mark::geometry::Color;
     let p = Color::presets();
     assert_eq!(p.len(), 5);
+    for c in p {
+        let rgb = (c.r, c.g, c.b);
+        let byte = |x: f32| (x * 255.).round() as u8;
+        assert!(contrast((5, 5, 7), (byte(rgb.0), byte(rgb.1), byte(rgb.2))) >= 4.5);
+    }
     for i in 0..p.len() {
         for j in (i + 1)..p.len() {
             assert_ne!(p[i], p[j], "preset {i} and {j} are the same color");

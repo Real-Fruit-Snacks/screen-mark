@@ -823,10 +823,38 @@ impl HistoryView {
         let ring = |focus: Focus| self.focus_ring && self.focus == Some(focus);
 
         if self.thumbnails.is_empty() {
+            // Empty viewfinder, outside the thumbnail list. It cannot be
+            // mistaken for a saved capture and never enters the export.
+            let cx = WIN_W as f32 / 2.;
+            let cy = (WIN_H as f32 + HEADER_H) / 2. - 36.;
+            let edge = crate::theme::selection();
+            for x in [cx - 28., cx + 25.] {
+                for y in [cy - 20., cy + 17.] {
+                    fill_rect_rgb(
+                        &mut pixmap,
+                        if x < cx { x } else { x - 10. },
+                        y,
+                        13.,
+                        3.,
+                        edge,
+                    );
+                    fill_rect_rgb(
+                        &mut pixmap,
+                        x,
+                        if y < cy { y } else { y - 10. },
+                        3.,
+                        13.,
+                        edge,
+                    );
+                }
+            }
+            let target = crate::theme::beacon();
+            fill_rect_rgb(&mut pixmap, cx - 8., cy - 1., 16., 2., target);
+            fill_rect_rgb(&mut pixmap, cx - 1., cy - 8., 2., 16., target);
             draw_label(
                 &mut pixmap,
                 (WIN_W as f32 - measure_text_width("No captures yet", 16.)) * 0.5,
-                170.,
+                cy + 38.,
                 "No captures yet",
                 16.,
                 crate::theme::text_normal(),
@@ -835,7 +863,7 @@ impl HistoryView {
             draw_label(
                 &mut pixmap,
                 (WIN_W as f32 - measure_text_width(hint, 13.)) * 0.5,
-                198.,
+                cy + 65.,
                 hint,
                 13.,
                 crate::theme::text_muted(),
@@ -849,16 +877,18 @@ impl HistoryView {
                     continue;
                 }
 
-                // Border: accent when hovered, focused or the one the
-                // buttons act on; wider for focus.
+                // Only the current thumbnail gets the solid Steel edge.
+                // The wider Beacon ring follows the keyboard.
                 let focused = ring(Focus::Capture(i));
-                let border_color =
-                    if focused || self.hovered == Some(i) || self.current() == Some(i) {
-                        crate::theme::accent()
-                    } else {
-                        crate::theme::bg_3()
-                    };
-                let b = if focused { 4.0 } else { 2.0 };
+                let (border_color, b) = if focused {
+                    (crate::theme::accent(), 4.0)
+                } else if self.current() == Some(i) {
+                    (crate::theme::selection(), 3.0)
+                } else if self.hovered == Some(i) {
+                    (crate::theme::text_muted(), 2.0)
+                } else {
+                    (crate::theme::bg_3(), 2.0)
+                };
                 fill_rect_rgb(
                     &mut pixmap,
                     x - b,
@@ -916,7 +946,7 @@ impl HistoryView {
                     knob_y,
                     3.0,
                     knob_h,
-                    crate::theme::bg_4(),
+                    crate::theme::border_strong(),
                 );
             }
         }
@@ -967,7 +997,9 @@ impl HistoryView {
                         crate::theme::bg_1(),
                     );
                 }
-                let bg = if live && self.hover_action == Some(act) {
+                let bg = if live && act == Act::Delete && self.hover_action == Some(act) {
+                    crate::theme::bg_2()
+                } else if live && self.hover_action == Some(act) {
                     crate::theme::bg_4()
                 } else {
                     crate::theme::bg_3()
@@ -975,10 +1007,12 @@ impl HistoryView {
                 fill_rect_rgb(&mut pixmap, bx, by, bw, bh, bg);
                 let label = act.label();
                 let tw = measure_text_width(label, 12.0);
-                let ink = if live {
-                    crate::theme::text_normal()
-                } else {
+                let ink = if !live {
                     crate::theme::text_muted()
+                } else if act == Act::Delete {
+                    crate::theme::red()
+                } else {
+                    crate::theme::text_normal()
                 };
                 draw_label(
                     &mut pixmap,
@@ -1054,7 +1088,7 @@ impl HistoryView {
                 );
             }
             let bg = if self.hover_clear {
-                crate::theme::bg_4()
+                crate::theme::bg_2()
             } else {
                 crate::theme::bg_3()
             };

@@ -1320,7 +1320,7 @@ fn render_toolbar(
         // A solid selection stays visible over both bright and dark captures.
         if let Some(path) = rounded_rect_path(bx, by, bw, bh, 5.0) {
             let color = if is_active {
-                crate::theme::accent()
+                crate::theme::beacon()
             } else if hovered == Some(vis_idx) {
                 crate::theme::bg_4()
             } else {
@@ -1389,23 +1389,7 @@ fn render_toolbar(
                         None,
                     );
                     if is_active {
-                        let mut tick = PathBuilder::new();
-                        tick.move_to(bx + 11., by + 16.);
-                        tick.line_to(bx + 15., by + 20.);
-                        tick.line_to(bx + 22., by + 12.);
-                        if let Some(path) = tick.finish() {
-                            paint.set_color(tiny_skia::Color::BLACK);
-                            pixmap.stroke_path(
-                                &path,
-                                &paint,
-                                &Stroke {
-                                    width: 2.,
-                                    ..Default::default()
-                                },
-                                Transform::identity(),
-                                None,
-                            );
-                        }
+                        crate::icons::mark_swatch(pixmap, bx + bw * 0.5, by + bh * 0.5);
                     }
                     // Keep a visible rim on the swatch.
                     let border_alpha = if r + g + b > 2.0 { 0.3 } else { 0.5 };

@@ -280,9 +280,9 @@ pub fn render(spec: &Spec, scale: f32) -> Pixmap {
 
     // Status bar on the left edge, seated cleanly below the horizon rule.
     let bar = match spec.kind {
-        Kind::Success => crate::theme::accent(),
+        Kind::Success => crate::theme::signal(),
         Kind::Error => crate::theme::red(),
-        Kind::Info => crate::theme::text_muted(),
+        Kind::Info => crate::theme::selection(),
     };
     fill(
         &mut p,

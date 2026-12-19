@@ -4,7 +4,7 @@
 
 Use the capture frame and Beacon Orange arrow in `docs/icon.svg` on the tray, in desktop windows, in notifications and on the web. Keep `screen-mark` as the executable, package, configuration folder and window identifier. Use Screen Mark in page headings and app chrome.
 
-The landscape is Afterglow from Real-Fruit-Snacks. The frame encloses the sun, and the arrow points into the selection. Keep the text on the quieter side of the image. On small screens the illustration sits below the download links. Reserve landscape artwork for examples and promotional material. It must never cover the user's work or appear in a saved capture.
+Use the v3.3 Afterglow and Alpine Day stills in the website introduction. The frame encloses the sun and the arrow points into the selection. Keep the text and downloads on a solid surface. On small screens the artwork sits below the links. The demo keeps its opening scene while the theme changes so marks stay on the same image. Never put example artwork over a desktop capture.
 
 ## App and website
 
@@ -16,7 +16,7 @@ The landscape is Afterglow from Real-Fruit-Snacks. The frame encloses the sun, a
 
 ## Reproduce the assets
 
-Use the v3.1.0 sources of `Real-Fruit-Snacks/rfs-brand` next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. Run the following from the Screen Mark repository root.
+Use the v3.3.0 sources of `Real-Fruit-Snacks/rfs-brand` next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. Run the following from the Screen Mark repository root.
 
 ```sh
 cargo run --locked --example generate_icon
@@ -25,7 +25,9 @@ python docs/art/make-panel.py
 cargo run --locked --example render_theme
 ```
 
-The README uses the two SVG covers. The website and GitHub preview use `social-dark.png`. Keep the other PNG exports local. The usage guide animation is separate.
+The README pairs the SVG covers with still PNGs for reduced motion. The website and GitHub preview use `social-dark.png`. Keep the light social export local. The usage guide has its own animated and still SVGs. Copy the two landscape WebPs from the brand kit into `docs/assets/` without resampling.
+
+Run `python .github/scripts/package-guides.py` before packaging. It copies the README and three guides to `release/`, removes the website illustrations and checks the local links. All three downloads use the same guides.
 
 ## Before a release
 

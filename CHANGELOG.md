@@ -2,6 +2,14 @@
 
 Changes to Screen Mark for Windows and Linux.
 
+## [3.0.2] - 2026-12-19
+
+- A checkmark identifies the selected annotation colour in Settings and on the toolbar. Selected options in Settings have a solid Steel background. Scroll indicators have stronger contrast.
+- History distinguishes the selected capture from hover and keyboard focus. A viewfinder marks an empty history.
+- In-app notifications use Mint for success, Steel for information and Crimson for errors.
+- The installer and both portable downloads include the usage, configuration and signing guides for offline reading.
+- The website demo keeps the same image, marks and crop when you switch themes. The keyboard cursor stays in view on short screens, and a full-size crop includes the last row and column.
+
 ## [3.0.1] - 2026-12-18
 
 Fixes for scrolling capture, Retake with marks and Quit, found by running the 3.0 features by hand. 3.0.1 reads a 3.0.0 config and History as they are.

@@ -6,35 +6,57 @@ const root = document.documentElement;
 const themeButton = $('#theme');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const scene = new Image();
-const sources = {dark: 'assets/afterglow-dark-static.png', light: 'assets/afterglow-light-static.png'};
 
 function setTheme(name) {
   root.dataset.theme = name;
   $('[name=color-scheme]').content = name;
   $('[name=theme-color]').content = name === 'light' ? '#F5F7F9' : '#050507';
   themeButton.ariaLabel = themeButton.title = name === 'light' ? 'Use dark theme' : 'Use light theme';
-  scene.src = sources[name];
 }
-themeButton.addEventListener('click', async () => {
-  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+let desiredTheme = root.dataset.theme;
+let changingTheme = false;
+
+async function renderTheme() {
+  if (changingTheme) return;
+  changingTheme = true;
   try {
-    localStorage.setItem('rfs-theme', next);
-    localStorage.setItem('color-scheme', next);
+    // Keep a single reveal in flight. Rapid input only changes the destination.
+    while (desiredTheme !== root.dataset.theme) {
+      const next = desiredTheme;
+      if (reduced.matches || !document.startViewTransition || document.hidden) {
+        setTheme(next);
+        break;
+      }
+      const rect = themeButton.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y)));
+      const transition = document.startViewTransition(() => setTheme(next));
+      try {
+        await transition.ready;
+        root.animate({clipPath: [0,radius].map(r => 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)')},
+          {duration: 440, easing: 'ease-out', pseudoElement: '::view-transition-new(root)'});
+      } catch { /* A hidden page can skip the reveal. */ }
+      await transition.finished;
+    }
+  } catch {
+    setTheme(desiredTheme);
+  } finally {
+    changingTheme = false;
+  }
+}
+themeButton.addEventListener('click', () => {
+  desiredTheme = desiredTheme === 'dark' ? 'light' : 'dark';
+  try {
+    localStorage.setItem('rfs-theme', desiredTheme);
+    localStorage.setItem('color-scheme', desiredTheme);
   } catch {}
-  if (reduced.matches || !document.startViewTransition) return setTheme(next);
-  const rect = themeButton.getBoundingClientRect();
-  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-  const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y)));
-  const transition = document.startViewTransition(() => setTheme(next));
-  try {
-    await transition.ready;
-    root.animate({clipPath: [0,radius].map(r => `circle(${r}px at ${x}px ${y}px)`)},
-      {duration: 440, easing: 'ease-out', pseudoElement: '::view-transition-new(root)'});
-  } catch { /* A second click can supersede the transition. */ }
+  renderTheme();
 });
 window.addEventListener('storage', e => {
-  if (['rfs-theme','color-scheme'].includes(e.key) && ['light','dark'].includes(e.newValue)
-      && root.dataset.theme !== e.newValue) setTheme(e.newValue);
+  if (['rfs-theme','color-scheme'].includes(e.key) && ['light','dark'].includes(e.newValue)) {
+    desiredTheme = e.newValue;
+    if (!changingTheme) setTheme(desiredTheme);
+  }
 });
 
 if (/Linux/.test(navigator.platform) && !/Android/.test(navigator.userAgent)) {
@@ -102,6 +124,13 @@ function swatch(label, value) {
   const button = document.createElement('button');
   button.ariaLabel = button.title = label + ' ' + value;
   button.style.setProperty('--swatch', value);
+  // The eyedropper can add any sRGB colour, including black.
+  const [r,g,b] = value.slice(1).match(/../g).map(pair => {
+    const channel = parseInt(pair,16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  });
+  const luminance = .2126*r + .7152*g + .0722*b;
+  button.style.setProperty('--tick', luminance > .179 ? '#000' : '#fff');
   button.dataset.value = value;
   button.onclick = () => pick(value);
   $('#colors').append(button);
@@ -230,7 +259,9 @@ function render() {
 }
 function rebuild() {
   if (!ready || !scene.complete || !scene.naturalWidth) return;
-  paint.drawImage(scene,0,0,W,H);
+  // Crop the 16:9 artwork to the 2:1 sample without stretching it.
+  const h = scene.naturalWidth * H / W;
+  paint.drawImage(scene,0,(scene.naturalHeight-h)/2,scene.naturalWidth,h,0,0,W,H);
   crop = null;
   for (const item of marks) {
     if (item.id === 'select') crop = bounds(item);
@@ -318,10 +349,15 @@ function finish() {
     say('Drag across the sample to make a mark.');
   }
 }
+// A crop uses pixel boundaries, including the far edge. A sampled pixel
+// must be inside the image. Share the limits across pointer and keyboard.
+function point(x, y) {
+  const inset = active[0] === 'select' ? 0 : 1;
+  return {x: Math.max(0,Math.min(W-inset,x)), y: Math.max(0,Math.min(H-inset,y))};
+}
 function position(e) {
   const r = canvas.getBoundingClientRect();
-  return {x: Math.max(0,Math.min(W-1,Math.round((e.clientX-r.left)*W/r.width))),
-          y: Math.max(0,Math.min(H-1,Math.round((e.clientY-r.top)*H/r.height)))};
+  return point(Math.round((e.clientX-r.left)*W/r.width),Math.round((e.clientY-r.top)*H/r.height));
 }
 canvas.onpointerdown = e => {
   if (e.button || !e.isPrimary) return;
@@ -347,6 +383,15 @@ canvas.onblur = () => {
   if (pointer === null) draft = null;
   render();
 };
+function revealCursor() {
+  if (!cursor) return;
+  const area = canvas.closest('.rfs-scroll-region');
+  const bounds = area.getBoundingClientRect(), image = canvas.getBoundingClientRect();
+  const y = image.top + image.height * cursor.y / H;
+  const margin = Math.min(28, bounds.height / 4);
+  const visible = Math.min(bounds.bottom-margin, Math.max(bounds.top+margin, y));
+  if (y !== visible) area.scrollBy({top:y-visible, behavior:'instant'});
+}
 demo.addEventListener('keydown', e => {
   if (e.target === input || e.altKey || e.isComposing) return;
   const tool = tools.find(t => t[1] === e.key.toUpperCase());
@@ -356,20 +401,26 @@ demo.addEventListener('keydown', e => {
     (e.shiftKey ? $('#redo') : $('#undo')).click();
   } else if (tool) {
     e.preventDefault();
+    if (e.repeat) return;
     select(tool);
     canvas.focus({preventScroll:true});
+    cursor = {x:W/2,y:H/2};
+    render();
+    revealCursor();
   } else if (e.key === 'Escape') discard();
   else if (e.target === canvas && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter'].includes(e.key)) {
     e.preventDefault();
     cursor ??= {x:W/2,y:H/2};
+    revealCursor();
     if (e.key === 'Enter') {
       if (!e.repeat) draft ? finish() : start(cursor);
     } else {
       const delta = e.shiftKey ? 1 : 16;
       const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
       const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-      cursor = {x:Math.max(0,Math.min(W-1,cursor.x+dx*delta)), y:Math.max(0,Math.min(H-1,cursor.y+dy*delta))};
+      cursor = point(cursor.x+dx*delta,cursor.y+dy*delta);
       move(cursor);
+      revealCursor();
     }
   }
 });
@@ -407,10 +458,13 @@ scene.onload = () => {
   }
 };
 scene.onerror = () => {
-  if (!ready) $('#demo-title').textContent = 'Sample image unavailable';
+  $('#demo-note').textContent = '[!] The sample image could not load. You can still use the shortcut guide and download the app.';
 };
 select(tools[1]);
 setTheme(root.dataset.theme);
+// Match the opening scene once. Theme changes must never alter a drawing,
+// sampled colour, undo history or exported PNG.
+scene.src = root.dataset.theme === 'light' ? 'assets/alpine-day.webp' : 'assets/afterglow.webp';
 document.fonts.ready.then(rebuild);
 function openLinkedDetails() {
   const target = document.getElementById(location.hash.slice(1));
