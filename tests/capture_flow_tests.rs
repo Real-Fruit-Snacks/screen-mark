@@ -374,7 +374,8 @@ fn the_card_scales_and_shows_its_kind() {
         let px = p.pixel(2, 40).unwrap();
         (px.red(), px.green(), px.blue())
     };
-    assert_eq!(bar(Kind::Success), screen_mark::theme::accent());
+    assert_eq!(bar(Kind::Success), screen_mark::theme::signal());
+    assert_eq!(bar(Kind::Info), screen_mark::theme::selection());
     assert_eq!(bar(Kind::Error), screen_mark::theme::red());
     assert_ne!(bar(Kind::Info), bar(Kind::Success));
 }

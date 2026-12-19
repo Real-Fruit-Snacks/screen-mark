@@ -34,6 +34,26 @@ pub fn draw_mark(dst: &mut tiny_skia::Pixmap, x: f32, y: f32, size: f32) {
     );
 }
 
+/// Dark ink exceeds 4.5:1 on each of the five fixed annotation colours.
+/// Leave a shape cue even when the swatch and its surrounding frame look alike.
+pub fn mark_swatch(dst: &mut tiny_skia::Pixmap, cx: f32, cy: f32) {
+    use tiny_skia::{Paint, PathBuilder, Stroke, Transform};
+    let mut tick = PathBuilder::new();
+    tick.move_to(cx - 5., cy);
+    tick.line_to(cx - 1., cy + 4.);
+    tick.line_to(cx + 6., cy - 4.);
+    if let Some(path) = tick.finish() {
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(5, 5, 7, 255);
+        paint.anti_alias = true;
+        let stroke = Stroke {
+            width: 2.,
+            ..Stroke::default()
+        };
+        dst.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
 /// Render an SVG string to a tiny_skia::Pixmap at the given size and color.
 fn render_icon_svg(svg_data: &str, size: u32, color: &str) -> Option<tiny_skia::Pixmap> {
     let colored_svg = svg_data.replace("currentColor", color);

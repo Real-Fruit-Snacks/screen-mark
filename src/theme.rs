@@ -1,4 +1,4 @@
-//! RFS Cyclorama Dawn v3.0.0 palette (LX 263 dark / LX 512 light, accent Beacon Orange) and the
+//! RFS Cyclorama Dawn v3.3.0 palette (LX 263 dark / LX 512 light, accent Beacon Orange) and the
 //! process-global active mode. Source of truth: Real-Fruit-Snacks/rfs-brand.
 //! Every rendered surface reads its colors through these accessors so a
 //! single `set_mode` call re-themes the whole app.
@@ -46,6 +46,8 @@ struct Palette {
     text_on_accent: Rgb,
     accent: Rgb,
     accent_alt: Rgb,
+    selection: Rgb,
+    signal: Rgb,
     steel: Rgb,
     beacon: Rgb,
     beacon_fill: Rgb,
@@ -56,7 +58,7 @@ struct Palette {
 }
 
 // Cyclorama Dawn LX 263 Dark (default). bg_3/bg_4 are one-step derivations
-// of the rfs-brand v3.0.0 surface ramp; everything else is verbatim.
+// of the rfs-brand v3.3.0 surface ramp; everything else is verbatim.
 const DARK: Palette = Palette {
     bg_0: (0x05, 0x05, 0x07),
     bg_1: (0x0c, 0x0c, 0x10),
@@ -72,6 +74,8 @@ const DARK: Palette = Palette {
     text_on_accent: (0x05, 0x05, 0x07),
     accent: (0xff, 0x92, 0x54),
     accent_alt: (0xff, 0xc2, 0x47),
+    selection: (0x74, 0xb8, 0xe8),
+    signal: (0x3d, 0xdc, 0x97),
     steel: (0x1f, 0x54, 0x7a),
     beacon: (0xf0, 0x6e, 0x2b),
     beacon_fill: (0xbd, 0x48, 0x11),
@@ -97,6 +101,8 @@ const LIGHT: Palette = Palette {
     text_on_accent: (0xff, 0xff, 0xff),
     accent: (0xad, 0x3d, 0x0a),
     accent_alt: (0x88, 0x58, 0x00),
+    selection: (0x16, 0x46, 0x69),
+    signal: (0x12, 0x72, 0x47),
     steel: (0x16, 0x46, 0x69),
     beacon: (0xad, 0x3d, 0x0a),
     beacon_fill: (0xad, 0x3d, 0x0a),
@@ -134,6 +140,13 @@ token!(text_faint);
 token!(text_on_accent);
 token!(accent);
 token!(accent_alt);
+token!(selection);
+token!(signal);
+
+/// Selected labels use the same ink as primary actions in both themes.
+pub fn on_selection() -> Rgb {
+    text_on_accent()
+}
 token!(steel);
 token!(beacon);
 token!(beacon_fill);

@@ -26,9 +26,7 @@ Thumbs.db
 AGENTS.md
 AGENTS.override.md
 
-# The README uses SVG covers. Only the dark social image is published.
-/docs/assets/cover-dark.png
-/docs/assets/cover-light.png
+# The README uses both static covers. Pages publishes the dark social card.
 /docs/assets/social-light.png
 
 # Environment

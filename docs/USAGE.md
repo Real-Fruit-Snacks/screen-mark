@@ -1,8 +1,10 @@
-# screen-mark Usage Guide
+# Screen Mark usage guide
 
 Complete CLI commands, annotation tools, workflow details, updater verification, offline/air-gapped instructions, tested environments, and known issues for `screen-mark`. See [CONFIGURATION.md](CONFIGURATION.md) for all `config.toml` keys.
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/panel-light-still.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/panel-dark-still.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/panel-light.svg">
   <img src="assets/panel-dark.svg" width="100%" alt="Select a region, mark it with an arrow, a box and a numbered step, then copy it.">
 </picture>
@@ -287,7 +289,7 @@ cargo vendor --locked vendor >> .cargo/config.toml
 - **Rust** 1.88 or later. The [standalone installers](https://forge.rust-lang.org/infra/other-installation-methods.html#standalone-installers) work offline.
 - **Windows:** Visual Studio Build Tools with the *Desktop development with C++* workload. `vs_buildtools.exe --layout <folder>` makes an offline installer.
 - **Linux:** `libgtk-3-dev libxdo-dev libxkbcommon-dev libwayland-dev libglib2.0-dev` (Ubuntu package names).
-- **The MSI only:** `cargo-wix` and the WiX Toolset 3. Install `cargo-wix` while online (`cargo install cargo-wix`). The exe itself needs neither.
+- **The MSI only:** `cargo-wix` and the WiX Toolset 3. Install `cargo-wix` while online (`cargo install cargo-wix`). The exe itself needs neither. Before building the MSI, run `python .github/scripts/package-guides.py` from the repository root to prepare the offline guides. Use `cargo about generate --locked --fail about.hbs -o THIRD-PARTY-LICENSES.txt` to generate the license file that the installer includes.
 
 ```sh
 cargo build --release --offline

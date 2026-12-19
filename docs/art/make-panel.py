@@ -26,14 +26,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, "..", "assets", "fonts")
 OUT = os.path.join(HERE, "..", "assets")
 
-# RFS Cyclorama Dawn v3.0.0 (LX 263 Dark and LX 512 Light); the overlay's dim is the app's
+# RFS Cyclorama Dawn v3.3.0 (LX 263 Dark and LX 512 Light); the overlay's dim is the app's
 # (40% black), on Light 30% of the cool charcoal ink, as on the website (docs/DESIGN.md).
 THEMES = {
     "dark": dict(bg="#050507", plate="#0C0C10", raised="#14141A", line="#27272E", strong="#62646D", ink="#F4F5F8",
-                 mute="#B3B5C0", ember="#FF9254", on_ember="#050507", mint="#3DDC97", steel="#1F547A",
+                 mute="#B3B5C0", ember="#FF9254", primary="#F06E2B", on_ember="#050507", mint="#3DDC97", steel="#1F547A",
                  beacon="#F06E2B", dim="#000000", dim_a=0.40),
     "light": dict(bg="#F5F7F9", plate="#FFFFFF", raised="#E3E8EE", line="#CFD5DC", strong="#6E7682", ink="#0D1016",
-                  mute="#474D59", ember="#AD3D0A", on_ember="#FFFFFF", mint="#127247", steel="#164669",
+                  mute="#474D59", ember="#AD3D0A", primary="#AD3D0A", on_ember="#FFFFFF", mint="#127247", steel="#164669",
                   beacon="#AD3D0A", dim="#0D1016", dim_a=0.30),
 }
 # The app's five annotation presets: Signal Crimson red, Glacial Steel blue, Mint green, Amber yellow, violet mauve.
@@ -144,7 +144,7 @@ def glyph(key, x, y, ink):
             f'stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter">{body}</g>')
 
 
-def build(theme):
+def build(theme, *, still=False):
     c = THEMES[theme]
     sx, sy, sw, sh = SCREEN
     (ax0, ay0), (ax1, ay1) = SEL0, SEL1
@@ -166,10 +166,10 @@ def build(theme):
     for i, t in enumerate(frames):
         win[f"f{i}"] = [(t, frames[i + 1] if i + 1 < DRAG_FRAMES else T_SEL)]
     # Without motion: the finished capture, before the copy.
-    still = {"sel", "bar", "arrow", "head", "box", "mark", "toolN"}
+    visible_at_rest = {"sel", "bar", "arrow", "head", "box", "mark", "toolN"}
     css = [toggle(k, v) for k, v in win.items()]
     rules = "".join(f".{k}{{animation:{k} {CYCLE}s step-end infinite}}" for k in win)
-    base = "".join(f".{k}{{opacity:{1 if k in still else 0}}}" for k in win)
+    base = "".join(f".{k}{{opacity:{1 if k in visible_at_rest else 0}}}" for k in win)
 
     # The arrow's shaft and the box draw themselves (stroke-dashoffset), and the cursor follows.
     alen = math.dist(ARROW[0], ARROW[1]) - 10
@@ -191,7 +191,8 @@ def build(theme):
     css.append(f"@keyframes cursor{{{ck}100%{{transform:translate({ax0}px,{ay0}px);opacity:0}}}}")
     rules += f".cursor{{animation:cursor {CYCLE}s linear infinite}}"
     base += ".cursor{opacity:0}.shaft{stroke-dashoffset:0}.boxline{stroke-dashoffset:0}"
-    o.append(f"<style>{base}@media (prefers-reduced-motion:no-preference){{{''.join(css)}{rules}}}</style>")
+    motion = "" if still else f"@media (prefers-reduced-motion:no-preference){{{''.join(css)}{rules}}}"
+    o.append(f"<style>{base}{motion}</style>")
 
     # --- the plate and the screen being captured ---
     o.append(f'<clipPath id="plate"><rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="12"/></clipPath>')
@@ -271,9 +272,10 @@ def build(theme):
     for cls, ch, preset in (("toolA", "A", BLUE), ("toolR", "R", RED), ("toolN", "N", YELLOW)):
         i = TOOLS.index(ch)
         cx = tb_x + 23 + i * 30
-        g.append(f'<g class="{cls}"><rect x="{cx - 12:.1f}" y="{tb_y + 7}" width="24" height="26" rx="6" fill="{c["ember"]}"/>'
+        g.append(f'<g class="{cls}"><rect x="{cx - 12:.1f}" y="{tb_y + 7}" width="24" height="26" rx="6" fill="{c["primary"]}"/>'
                  + glyph(ch, cx, tb_y + 20, c["on_ember"])
-                 + f'<rect x="{sw0 + preset * 26 - 3:.1f}" y="{tb_y + 7}" width="26" height="26" rx="7" fill="none" stroke="{c["ink"]}" stroke-width="2"/></g>')
+                 + f'<rect x="{sw0 + preset * 26 - 3:.1f}" y="{tb_y + 7}" width="26" height="26" rx="7" fill="none" stroke="{c["ink"]}" stroke-width="2"/>'
+                 + f'<path d="M{sw0 + preset * 26 + 5:.1f} {tb_y + 20}l4 4 7-8" fill="none" stroke="#050507" stroke-width="2"/></g>')
     o.append(f'<g class="bar">{"".join(g)}</g>')
 
     # --- the crosshair cursor ---
@@ -316,8 +318,9 @@ def build(theme):
 
 
 for theme in THEMES:
-    _glyphs.clear()
-    path = os.path.join(OUT, f"panel-{theme}.svg")
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(build(theme) + "\n")
-    print(f"wrote {os.path.relpath(path)} ({os.path.getsize(path) // 1024} KB)")
+    for suffix in ("", "-still"):
+        _glyphs.clear()
+        path = os.path.join(OUT, f"panel-{theme}{suffix}.svg")
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(build(theme, still=bool(suffix)) + "\n")
+        print(f"wrote {os.path.relpath(path)} ({os.path.getsize(path) // 1024} KB)")

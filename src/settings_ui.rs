@@ -1107,7 +1107,7 @@ impl SettingsView {
                 thumb_y,
                 4.0,
                 thumb_h,
-                crate::theme::bg_4(),
+                crate::theme::border_strong(),
             );
         }
         p.draw_pixmap(
@@ -1127,13 +1127,16 @@ impl SettingsView {
         y += 22.0;
         for (i, &(name, r, g, b)) in COLOR_CHOICES.iter().enumerate() {
             let sx = LEFT + i as f32 * 38.0;
-            if self.config.general.default_color == name {
+            let chosen = self.config.general.default_color == name;
+            if chosen {
                 outline(p, sx - 3., y - 3., 34., 34., crate::theme::text_normal());
             } else if self.is_hovered(sx, y, 28.0, 28.0) {
                 fill(p, sx - 2.0, y - 2.0, 32.0, 32.0, crate::theme::bg_4());
             }
             fill(p, sx, y, 28.0, 28.0, (r, g, b));
-            let chosen = self.config.general.default_color == name;
+            if chosen {
+                crate::icons::mark_swatch(p, sx + 14., y + 14.);
+            }
             self.widget(
                 (sx, y, 28.0, 28.0),
                 Action::SelectColor(i),
@@ -1567,14 +1570,16 @@ impl SettingsView {
                 };
                 (held, crate::theme::accent())
             } else if raw.trim().is_empty() {
-                ("Not set".to_string(), crate::theme::text_faint())
+                ("Not set".to_string(), crate::theme::text_muted())
             } else if problem.is_some() {
                 (display_binding(&raw), crate::theme::red())
             } else {
                 (display_binding(&raw), crate::theme::text_normal())
             };
             let hovered = self.is_hovered(bind_x, screen_y - 1.0, bind_w, 24.0);
-            let bg = if editing || hovered {
+            let bg = if editing || problem.is_some() {
+                crate::theme::bg_2()
+            } else if hovered {
                 crate::theme::bg_4()
             } else {
                 crate::theme::bg_3()
@@ -1665,7 +1670,7 @@ impl SettingsView {
                 thumb_y,
                 4.0,
                 thumb_h,
-                crate::theme::bg_4(),
+                crate::theme::border_strong(),
             );
         }
         p.draw_pixmap(
@@ -1905,20 +1910,17 @@ impl SettingsView {
             let w = measure_text_width(text, 12.0) + 24.0;
             let hovered = self.is_hovered(x, y, w, 26.0);
             let bg = if *on {
-                crate::theme::bg_4()
+                crate::theme::selection()
             } else if hovered {
                 crate::theme::bg_3()
             } else {
                 crate::theme::bg_2()
             };
             fill(p, x, y, w, 26.0, bg);
-            if *on {
-                fill(p, x, y + 24.0, w, 2.0, crate::theme::accent());
-            }
             let c = if *on {
-                crate::theme::text_normal()
+                crate::theme::on_selection()
             } else {
-                crate::theme::text_muted()
+                crate::theme::text_normal()
             };
             label(p, x + 12.0, y + 6.0, text, 12.0, c);
             self.widget((x, y, w, 26.0), *action, Role::Radio, text, Some(*on));
@@ -2048,7 +2050,7 @@ fn wrap(text: &str, size: f32, max_w: f32) -> Vec<String> {
 }
 
 fn section(p: &mut Pixmap, y: f32, title: &str) {
-    label(p, LEFT, y, title, 12.0, crate::theme::text_muted());
+    label(p, LEFT, y, title, 12.0, crate::theme::selection());
 }
 
 // ───────────── the window ─────────────
