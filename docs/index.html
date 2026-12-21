@@ -33,9 +33,9 @@
     } catch {}
   </script>
   <link rel="stylesheet" href="assets/rfs-fonts.css">
-  <link rel="stylesheet" href="rfs.css?v=3.3.0">
-  <link rel="stylesheet" href="rfs-components.css?v=3.3.0">
-  <link rel="stylesheet" href="styles.css?v=3.0.2">
+  <link rel="stylesheet" href="rfs.css?v=3.3.2">
+  <link rel="stylesheet" href="rfs-components.css?v=3.3.2">
+  <link rel="stylesheet" href="styles.css?v=3.0.2-rfs332">
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Screen Mark",
      "url":"https://real-fruit-snacks.github.io/screen-mark/","softwareVersion":"3.0.2","operatingSystem":"Windows 10, Windows 11, Linux",
@@ -43,8 +43,8 @@
      "description":"Screenshot capture and annotation for Windows and Linux",
      "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
   </script>
-  <script defer src="rfs-motion.js?v=3.3.0"></script>
-  <script defer src="script.js?v=3.0.2"></script>
+  <script defer src="rfs-motion.js?v=3.3.2"></script>
+  <script defer src="script.js?v=3.0.2-rfs332"></script>
 </head>
 <body class="rfs-shell">
   <a class="skip" href="#top">Skip to content</a>
@@ -175,7 +175,7 @@
         <div class="rfs-code-card">
           <div class="rfs-code-head">
             <span class="rfs-badge b-steel"><span class="k">[shell]</span> Cargo</span>
-            <button class="rfs-code-copy" id="command"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-copy"/></svg> Copy command</button>
+            <button class="rfs-code-copy" id="command"><svg class="icon" aria-hidden="true"><use href="rfs-icons.svg#rfs-i-copy"/></svg><span aria-live="polite">Copy command</span></button>
           </div>
           <pre class="rfs-code-block"><code><span class="rfs-tok-fn">cargo</span> install <span class="rfs-tok-kw">--git</span> <span class="rfs-tok-str">https://github.com/Real-Fruit-Snacks/screen-mark</span> <span class="rfs-tok-kw">--tag</span> v3.0.2 <span class="rfs-tok-kw">--locked</span></code></pre>
         </div>
