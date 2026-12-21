@@ -67,20 +67,20 @@ if (/Linux/.test(navigator.platform) && !/Android/.test(navigator.userAgent)) {
   $('#primary span').textContent = 'Downloads';
 }
 let messageTimer;
-const copyIcon = $('#command svg');
+const commandLabel = RFS.reserveLabel($('#command span'), '[ok] Copied', '[i] Use Copy');
 $('#command').onclick = async function () {
   try {
     await navigator.clipboard.writeText($('#source code').textContent);
-    this.textContent = '[ok] Copied';
+    commandLabel.textContent = '[ok] Copied';
   } catch {
     const range = document.createRange();
     range.selectNodeContents($('#source code'));
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    this.textContent = '[i] Use Copy';
+    commandLabel.textContent = '[i] Use Copy';
   }
   clearTimeout(messageTimer);
-  messageTimer = setTimeout(() => this.replaceChildren(copyIcon, ' Copy command'), 2200);
+  messageTimer = setTimeout(() => { commandLabel.textContent = 'Copy command'; }, 2200);
 };
 
 // The sample uses the same 24-unit symbols, keys and presets as the desktop toolbar.
@@ -98,13 +98,27 @@ layer.height = H;
 const paint = layer.getContext('2d', {willReadFrequently: true});
 const marks = [], future = [];
 let active, colour, draft, pointer, cursor, crop, ready = false;
-const say = message => { $('#hint').textContent = message; };
+// Measure every tool and status at the available width before the first selection.
+const toolTitle = ([, key, label]) => `${label} · ${key}`;
+const nameLabel = RFS.reserveLabel($('#tool-name'), ...tools.map(toolTitle));
+const feedback = {
+  drag: 'Drag across the sample to make a mark.',
+  save: '[ok] PNG download started.',
+  saveFailed: '[x] Could not create a PNG. Try copying the image.',
+  copied: '[ok] Image copied.',
+  blocked: '[!] Your browser blocked copying. Use Save PNG instead.'
+};
+const areaLabel = (width, height) => `[ok] Export area ${width} × ${height} px`;
+const colourLabel = value => `[ok] ${value} selected. Choose a drawing tool.`;
+const hintLabel = RFS.reserveLabel($('#hint'), ...tools.map(tool => tool[3]),
+  ...Object.values(feedback), areaLabel(W, H), colourLabel('#ffffff'));
+const say = message => { hintLabel.textContent = message; };
 
 function select(tool) {
   active = tool;
   discard();
   for (const el of $('#palette').children) el.ariaPressed = String(el.dataset.name === tool[0]);
-  $('#tool-name').textContent = `${tool[2]} · ${tool[1]}`;
+  nameLabel.textContent = toolTitle(tool);
   say(tool[3]);
 }
 for (const tool of tools) {
@@ -282,7 +296,7 @@ function commit(item) {
   future.length = 0;
   draft = null;
   rebuild();
-  say(item.id === 'select' ? `[ok] Export area ${crop[2]} × ${crop[3]} px` : active[3]);
+  say(item.id === 'select' ? areaLabel(crop[2], crop[3]) : active[3]);
 }
 function change(from,to) {
   discard();
@@ -303,7 +317,7 @@ function start(pt) {
     $('#colors button:nth-child(6)')?.remove();
     if (!Object.values(presets).includes(value)) swatch('Sampled',value);
     pick(value);
-    say(`[ok] ${value} selected. Choose a drawing tool.`);
+    say(colourLabel(value));
   } else if (id === 'step-marker') {
     item.number = 1 + marks.filter(m => m.id === id).length;
     commit(item);
@@ -346,7 +360,7 @@ function finish() {
   if (valid) commit(draft);
   else {
     discard();
-    say('Drag across the sample to make a mark.');
+    say(feedback.drag);
   }
 }
 // A crop uses pixel boundaries, including the far edge. A sampled pixel
@@ -439,14 +453,14 @@ $('#save').onclick = async () => {
     link.href = URL.createObjectURL(await png());
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),30000);
-    say('[ok] PNG download started.');
-  } catch { say('[x] Could not create a PNG. Try copying the image.'); }
+    say(feedback.save);
+  } catch { say(feedback.saveFailed); }
 };
 $('#copy').onclick = async () => {
   try {
     await navigator.clipboard.write([new ClipboardItem({'image/png':png()})]);
-    say('[ok] Image copied.');
-  } catch { say('[!] Your browser blocked copying. Use Save PNG instead.'); }
+    say(feedback.copied);
+  } catch { say(feedback.blocked); }
 };
 scene.onload = () => {
   const initial = !ready;
@@ -464,7 +478,7 @@ select(tools[1]);
 setTheme(root.dataset.theme);
 // Match the opening scene once. Theme changes must never alter a drawing,
 // sampled colour, undo history or exported PNG.
-scene.src = root.dataset.theme === 'light' ? 'assets/alpine-day.webp' : 'assets/afterglow.webp';
+scene.src = root.dataset.theme === 'light' ? 'assets/alpine-day.webp' : 'assets/afterglow.webp?v=3.3.2';
 document.fonts.ready.then(rebuild);
 function openLinkedDetails() {
   const target = document.getElementById(location.hash.slice(1));

@@ -3,10 +3,10 @@
 <style>
 @media (prefers-reduced-motion:no-preference){
 .mist{animation:air 3060ms cubic-bezier(.16,1,.3,1) backwards}
-.birds{animation:flight 2780ms cubic-bezier(.16,1,.3,1) backwards}
+.birds{animation:flight 2780ms cubic-bezier(.32,.26,.4,1) backwards}
 .water0,.water1{animation:water 1800ms cubic-bezier(.38,0,.62,1) backwards}
 @keyframes air{from{transform:translateX(-25px)}to{transform:translateX(0)}}
-@keyframes flight{from{transform:translate(-16px,-3px)}to{transform:translate(0,0)}}
+@keyframes flight{from{transform:translate(20px,5px)}to{transform:translate(0,0)}}
 @keyframes water{from{opacity:.47}to{opacity:1}}
 .aerostat{animation:rise-up 3170ms cubic-bezier(.27,.68,.35,1) backwards}
  @keyframes rise-up{from{transform:translate(-1px,7px)}to{transform:translate(0,0)}}
@@ -91,7 +91,7 @@
 <path d="M986 111l169 -2-100 3Z" opacity=".24"/>
 <path d="M986 97l69 -2-100 7Z" opacity=".24"/>
 <path d="M1090 115l101 -2-100 5Z" opacity=".24"/>
-</g><g class="birds" fill="#102F4C"><path d="M-20-8Q-10-8 0 0Q9-12 25-12Q9-8 1 5Q-7-4-20-8Z" fill="#163852" transform="translate(960.63 271.25) scale(0.734375 0.734375)"/><path d="M-20-8Q-10-8 0 0Q9-12 25-12Q9-8 1 5Q-7-4-20-8Z" fill="#163852" transform="translate(935.63 250.94) scale(0.546875 0.546875)"/><path d="M-20-8Q-10-8 0 0Q9-12 25-12Q9-8 1 5Q-7-4-20-8Z" fill="#163852" transform="translate(980.94 244.69) scale(0.5 0.5)"/></g>
+</g><g class="birds" fill="#102F4C"><path transform="translate(946 274) scale(0.84)" d="M-21 0l2-1q2-2 4 0l10 .5Q-9-5-8-9l-4-9 4 3-1-3 4 4-1-3Q0-13 0-8l2 5Q6-5 9-10l9-5-3 4 5-2-6 5Q12-3 7 0l9 1-8 2Q0 7-5 1l-11-.4Z"/><path transform="translate(972 248) scale(0.6)" d="M-22 0l4-1.6q2-2 5 0L-5-1Q-8-5-14-7l6 1-2-2Q-3-7 1-3Q6-4 8-9l7-6-2 4 5-3-3 4 4-2-6 8-6 5 8 1-8 1Q1 7-5 1l-10-.4Z"/><path transform="translate(917 251) scale(0.62)" d="M-23 0l4-1.5q2-2 5 0l8 .5Q-13-9-20-9l5-1Q-7-9 1-3Q9-4 13-7l9-1-4 2 8-1-9 4-9 4 8 1-8 1Q1 7-6 1l-11-.5Z"/></g>
 <g transform="translate(0 -150) scale(1 1.300000)"><rect y="500" width="1600" height="300" fill="url(#lake)"/>
 <ellipse cx="870" cy="544" rx="275" ry="290" fill="url(#wake)"/>
 <g class="water0">

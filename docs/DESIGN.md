@@ -16,7 +16,7 @@ Use the v3.3 Afterglow and Alpine Day stills in the website introduction. The fr
 
 ## Reproduce the assets
 
-Use the v3.3.0 sources of `Real-Fruit-Snacks/rfs-brand` next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. Run the following from the Screen Mark repository root.
+Use the v3.3.2 sources of `Real-Fruit-Snacks/rfs-brand` next to this repository. Install its generator requirements and the dependencies in `docs/art/requirements.txt`. Run the following from the Screen Mark repository root.
 
 ```sh
 cargo run --locked --example generate_icon
@@ -24,6 +24,8 @@ python ../rfs-brand/tools/make-cover.py docs/assets/cover.toml
 python docs/art/make-panel.py
 cargo run --locked --example render_theme
 ```
+
+The two cover drawings in `docs/assets/cover-art*.svg` use three Afterglow geese against the sun. Keep their beaks pointing along the flight path, clear of the balloon, frame and sun stripes. Check both endpoints and a frame in between at 400 px wide.
 
 The README pairs the SVG covers with still PNGs for reduced motion. The website and GitHub preview use `social-dark.png`. Keep the light social export local. The usage guide has its own animated and still SVGs. Copy the two landscape WebPs from the brand kit into `docs/assets/` without resampling.
 
