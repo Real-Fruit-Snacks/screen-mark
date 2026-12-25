@@ -261,6 +261,7 @@ Everything on the release page works with no internet access. Only Imgur upload 
 - **Linux:** the binary uses the system's GTK 3, libxdo, the X11 part of libxkbcommon (for the keyboard) and an AppIndicator library for the tray. Without libxkbcommon-x11 it stops at start with "Library libxkbcommon-x11.so could not be loaded". On Ubuntu, install them with `sudo apt install libxdo3 libxkbcommon-x11-0 libayatana-appindicator3-1` (GTK 3 comes with the desktop) before going offline.
 - **Updates:** copy a release's downloads, `latest.json` and `latest.json.sig` into one folder on an internal web server or a file share, and that folder can serve updates. Point screen-mark at it with `url` under `[updates]` (see [Updating](#updating)).
 - **Checksums:** `SHA256SUMS.txt` lists the release's downloads. Check with `sha256sum -c SHA256SUMS.txt --ignore-missing` on Linux, or compare `Get-FileHash <file>` in PowerShell.
+- **Build provenance:** for releases after 3.0.2, `gh attestation verify <file> --repo Real-Fruit-Snacks/screen-mark` confirms that GitHub built the download from this repository, and shows the commit. It needs the [GitHub CLI](https://cli.github.com) and a connection.
 
 ### Linux application menu
 
