@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Screen Mark receives fixes on the latest 2.x release. If you use an older version, check whether the issue still occurs in the current release.
+Screen Mark receives fixes on the latest 3.x release. If you use an older version, check whether the issue still occurs in the current release.
 
 ## Reporting
 
