@@ -1,0 +1,38 @@
+name: Guides
+
+# The Usage guide panel and the offline guides, both made from files in docs/. Separate from
+# ci.yml, which skips changes that only touch documentation.
+on:
+  push:
+    branches: [main]
+    paths: ['**.md', 'docs/**', '.github/scripts/package-guides.py', '.github/workflows/guides.yml']
+  pull_request:
+    branches: [main]
+    paths: ['**.md', 'docs/**', '.github/scripts/package-guides.py', '.github/workflows/guides.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guides-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  art:
+    # The Usage guide panel is generated; fail if docs/assets/panel-*.svg no longer match docs/art/make-panel.py.
+    name: Usage guide panel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Check offline help links
+        run: python .github/scripts/package-guides.py
+      - name: Redraw the panel
+        run: |
+          python -m pip install --quiet -r docs/art/requirements.txt
+          python docs/art/make-panel.py
+          git diff --exit-code -- docs/assets/panel-*.svg
