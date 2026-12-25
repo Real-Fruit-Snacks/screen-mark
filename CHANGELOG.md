@@ -2,6 +2,10 @@
 
 Changes to Screen Mark for Windows and Linux.
 
+## Unreleased
+
+- Releases carry build provenance: `gh attestation verify` shows that GitHub built a download from this repository, and from which commit.
+
 ## [3.0.2] - 2026-12-19
 
 - A checkmark identifies the selected annotation colour in Settings and on the toolbar. Selected options in Settings have a solid Steel background. Scroll indicators have stronger contrast.

@@ -11,6 +11,10 @@ name: Release
 # Pushing a v* tag publishes a release. Running the workflow by hand
 # (workflow_dispatch) builds and packages everything as workflow artifacts and
 # publishes nothing, so it works as a dry run.
+#
+# Either way the three downloads get a build provenance attestation, which ties each file to
+# the workflow run and commit it was built from. Check one with:
+#   gh attestation verify <file> --repo Real-Fruit-Snacks/screen-mark
 
 on:
   push:
@@ -131,6 +135,10 @@ jobs:
     needs: [build-windows, build-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write      # signs the attestation as this workflow
+      attestations: write  # stores it with the repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -172,6 +180,11 @@ jobs:
           fi
       - name: Write checksums
         run: cd dist && sha256sum screen-mark-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # On dry runs too: a maintainer can publish those files directly (see the release job).
+      - name: Attest the downloads
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/screen-mark-*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
