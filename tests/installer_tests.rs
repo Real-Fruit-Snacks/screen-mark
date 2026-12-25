@@ -42,7 +42,7 @@ fn a_window_hears_that_the_environment_changed() {
             0,
             0,
             0,
-            HWND_MESSAGE,
+            Some(HWND_MESSAGE),
             None,
             None,
             None,

@@ -246,7 +246,8 @@ pub fn fill_cta_gradient(pixmap: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32,
 /// immersive dark mode flag plus caption, title text, and frame border colours.
 #[cfg(target_os = "windows")]
 pub fn apply_window_chrome(window: &winit::window::Window) {
-    use windows::Win32::Foundation::{BOOL, HWND};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
         DWMWA_USE_IMMERSIVE_DARK_MODE,

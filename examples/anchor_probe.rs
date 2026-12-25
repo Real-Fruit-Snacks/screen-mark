@@ -392,7 +392,7 @@ mod probe {
     fn close_window(w: &DetectedWindow) {
         // SAFETY: a window this probe opened.
         unsafe {
-            let _ = PostMessageW(hwnd(w), WM_CLOSE, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(hwnd(w)), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
 

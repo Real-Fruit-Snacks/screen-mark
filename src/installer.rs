@@ -338,7 +338,7 @@ pub fn announce_environment_change(
         )
     };
     if answered.0 == 0 {
-        return Err(windows::core::Error::from_win32());
+        return Err(windows::core::Error::from_thread());
     }
     Ok(())
 }
@@ -362,9 +362,15 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Environment");
-        RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_READ | KEY_WRITE, &mut key)
-            .ok()
-            .map_err(|e| format!("Failed to open Environment key: {e}"))?;
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            path,
+            None,
+            KEY_READ | KEY_WRITE,
+            &mut key,
+        )
+        .ok()
+        .map_err(|e| format!("Failed to open Environment key: {e}"))?;
 
         // Read current PATH
         let mut buf_size: u32 = 0;
@@ -414,7 +420,7 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
 
         let value: Vec<u16> = new_path.encode_utf16().chain(std::iter::once(0)).collect();
         let bytes: &[u8] = std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-        if let Err(e) = RegSetValueExW(key, name, 0, REG_EXPAND_SZ, Some(bytes)).ok() {
+        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(bytes)).ok() {
             let _ = RegCloseKey(key);
             return Err(format!("Failed to update PATH: {e}"));
         }
@@ -437,9 +443,15 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Environment");
-        RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_READ | KEY_WRITE, &mut key)
-            .ok()
-            .map_err(|e| format!("Failed to open Environment key: {e}"))?;
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            path,
+            None,
+            KEY_READ | KEY_WRITE,
+            &mut key,
+        )
+        .ok()
+        .map_err(|e| format!("Failed to open Environment key: {e}"))?;
 
         let mut buf_size: u32 = 0;
         let name = w!("Path");
@@ -478,7 +490,7 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
 
         let value: Vec<u16> = new_path.encode_utf16().chain(std::iter::once(0)).collect();
         let bytes: &[u8] = std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-        if let Err(e) = RegSetValueExW(key, name, 0, REG_EXPAND_SZ, Some(bytes)).ok() {
+        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(bytes)).ok() {
             let _ = RegCloseKey(key);
             return Err(format!("Failed to update PATH: {e}"));
         }

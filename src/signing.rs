@@ -444,7 +444,7 @@ fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
             FILE_ATTRIBUTE_NORMAL,
             None,
         );
-        let _ = LocalFree(HLOCAL(sd.0));
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
         let handle = handle.map_err(os_error)?;
         Ok(std::fs::File::from_raw_handle(handle.0 as _))
     }

@@ -53,7 +53,7 @@ unsafe fn capture_virtual_desktop() -> Result<CapturedScreen, CaptureError> {
         ));
     }
 
-    let hdc_mem = unsafe { CreateCompatibleDC(hdc_screen) };
+    let hdc_mem = unsafe { CreateCompatibleDC(Some(hdc_screen)) };
     if hdc_mem.is_invalid() {
         unsafe { ReleaseDC(None, hdc_screen) };
         return Err(CaptureError::PlatformError(
@@ -72,13 +72,25 @@ unsafe fn capture_virtual_desktop() -> Result<CapturedScreen, CaptureError> {
         ));
     }
 
-    let old_bm = unsafe { SelectObject(hdc_mem, hbm) };
+    let old_bm = unsafe { SelectObject(hdc_mem, hbm.into()) };
 
-    let blt_result = unsafe { BitBlt(hdc_mem, 0, 0, width, height, hdc_screen, x, y, SRCCOPY) };
+    let blt_result = unsafe {
+        BitBlt(
+            hdc_mem,
+            0,
+            0,
+            width,
+            height,
+            Some(hdc_screen),
+            x,
+            y,
+            SRCCOPY,
+        )
+    };
     if blt_result.is_err() {
         unsafe {
             SelectObject(hdc_mem, old_bm);
-            let _ = DeleteObject(hbm);
+            let _ = DeleteObject(hbm.into());
             let _ = DeleteDC(hdc_mem);
             ReleaseDC(None, hdc_screen);
         }
@@ -119,13 +131,13 @@ unsafe fn capture_virtual_desktop() -> Result<CapturedScreen, CaptureError> {
     };
 
     // Query system DPI before releasing the screen DC (96 = 100% scaling)
-    let dpi = unsafe { GetDeviceCaps(hdc_screen, LOGPIXELSX) };
+    let dpi = unsafe { GetDeviceCaps(Some(hdc_screen), LOGPIXELSX) };
     let scale_factor = if dpi > 0 { dpi as f64 / 96.0 } else { 1.0 };
 
     // Clean up GDI resources
     unsafe {
         SelectObject(hdc_mem, old_bm);
-        let _ = DeleteObject(hbm);
+        let _ = DeleteObject(hbm.into());
         let _ = DeleteDC(hdc_mem);
         ReleaseDC(None, hdc_screen);
     }
@@ -185,7 +197,7 @@ impl WindowsRegion {
                 "Failed to get screen DC".to_string(),
             ));
         }
-        let dc = unsafe { CreateCompatibleDC(screen) };
+        let dc = unsafe { CreateCompatibleDC(Some(screen)) };
         if dc.is_invalid() {
             unsafe { ReleaseDC(None, screen) };
             return Err(CaptureError::PlatformError(
@@ -205,14 +217,15 @@ impl WindowsRegion {
             bmiColors: [Default::default()],
         };
         let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = unsafe { CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
+        let bitmap =
+            unsafe { CreateDIBSection(Some(screen), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
         unsafe { ReleaseDC(None, screen) };
         let bitmap = match bitmap {
             Ok(b) if !bits.is_null() => b,
             other => {
                 unsafe {
                     if let Ok(b) = other {
-                        let _ = DeleteObject(b);
+                        let _ = DeleteObject(b.into());
                     }
                     let _ = DeleteDC(dc);
                 }
@@ -221,7 +234,7 @@ impl WindowsRegion {
                 )));
             }
         };
-        let old = unsafe { SelectObject(dc, bitmap) };
+        let old = unsafe { SelectObject(dc, bitmap.into()) };
         Ok(Self {
             rect,
             dc,
@@ -255,7 +268,15 @@ impl RegionGrabber for WindowsRegion {
         }
         let blt = unsafe {
             BitBlt(
-                self.dc, 0, 0, r.w as i32, r.h as i32, screen, r.x, r.y, SRCCOPY,
+                self.dc,
+                0,
+                0,
+                r.w as i32,
+                r.h as i32,
+                Some(screen),
+                r.x,
+                r.y,
+                SRCCOPY,
             )
         };
         unsafe {
@@ -297,7 +318,7 @@ impl Drop for WindowsRegion {
     fn drop(&mut self) {
         unsafe {
             SelectObject(self.dc, self.old);
-            let _ = DeleteObject(self.bitmap);
+            let _ = DeleteObject(self.bitmap.into());
             let _ = DeleteDC(self.dc);
         }
     }

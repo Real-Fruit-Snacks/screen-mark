@@ -87,7 +87,7 @@ mod win {
         let bytes =
             unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
         let name = HSTRING::from(name);
-        let _ = unsafe { RegSetValueExW(key, PCWSTR(name.as_ptr()), 0, REG_SZ, Some(bytes)) };
+        let _ = unsafe { RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(bytes)) };
     }
 
     pub fn register() {
@@ -98,7 +98,7 @@ mod win {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
                 PCWSTR(sub.as_ptr()),
-                0,
+                None,
                 PCWSTR::null(),
                 REG_OPTION_NON_VOLATILE,
                 KEY_WRITE,
@@ -125,7 +125,7 @@ mod win {
             RegOpenKeyExW(
                 HKEY_CURRENT_USER,
                 PCWSTR(sub.as_ptr()),
-                0,
+                None,
                 KEY_READ,
                 &mut key,
             )

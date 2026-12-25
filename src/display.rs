@@ -132,7 +132,8 @@ pub fn pointer() -> Option<(i32, i32)> {
 #[cfg(target_os = "windows")]
 mod win {
     use super::{Monitor, Rect};
-    use windows::Win32::Foundation::{BOOL, LPARAM, POINT, RECT, TRUE};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
     };

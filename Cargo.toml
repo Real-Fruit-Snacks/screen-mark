@@ -63,7 +63,7 @@ opt-level = 2
 opt-level = 1
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.58", features = [
+windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
     "Win32_UI_WindowsAndMessaging",
@@ -90,6 +90,7 @@ windows = { version = "0.58", features = [
     # Automatic scrolling (src/uia.rs, src/scroll_input.rs): a UI Automation
     # client on its own COM thread, and mouse-wheel input through SendInput.
     "Win32_System_Com",
+    "Win32_System_Variant",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
     # Window capture of a covered window (src/capture/window_frame.rs): its
@@ -105,13 +106,11 @@ windows = { version = "0.58", features = [
     "Win32_System_WinRT",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
-    # UI element anchors (src/uia.rs): event handlers that say a window
-    # changed while its elements were read.
-    "implement",
 ] }
-# `implement` expands to paths in windows-core; the same version windows
-# already uses, so it adds no package.
-windows-core = "0.58"
+# UI element anchors (src/uia.rs): `implement` makes the event handlers that
+# say a window changed while its elements were read, and expands to paths in
+# windows-core. The same version windows already uses, so it adds no package.
+windows-core = "0.62"
 
 # Screen readers (src/access.rs): Settings and History described to UI
 # Automation, which Narrator, NVDA and JAWS read.

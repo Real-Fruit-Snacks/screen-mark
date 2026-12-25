@@ -46,6 +46,7 @@ impl From<WinRect> for DetectedWindow {
 /// The visible windows, front to back.
 #[cfg(target_os = "windows")]
 pub fn enumerate_windows() -> Vec<DetectedWindow> {
+    use windows::core::BOOL;
     use windows::Win32::Foundation::*;
     use windows::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -139,7 +140,9 @@ pub fn frame_of(handle: isize) -> Option<WinRect> {
     let hwnd = HWND(handle as *mut core::ffi::c_void);
     // SAFETY: plain Win32 calls; the RECT is ours and outlives them.
     unsafe {
-        if !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool()
+        if !IsWindow(Some(hwnd)).as_bool()
+            || !IsWindowVisible(hwnd).as_bool()
+            || IsIconic(hwnd).as_bool()
         {
             return None;
         }
@@ -207,7 +210,7 @@ pub fn bring_forward(handle: isize) -> bool {
     }
     let hwnd = HWND(handle as *mut core::ffi::c_void);
     // SAFETY: plain Win32 calls; a handle that has gone stale fails them.
-    let asked = unsafe { IsWindow(hwnd).as_bool() && SetForegroundWindow(hwnd).as_bool() };
+    let asked = unsafe { IsWindow(Some(hwnd)).as_bool() && SetForegroundWindow(hwnd).as_bool() };
     if !asked {
         return false;
     }

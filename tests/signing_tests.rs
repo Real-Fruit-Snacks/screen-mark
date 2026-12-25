@@ -771,18 +771,17 @@ fn the_key_is_readable_by_its_owner_only() {
     let path = HSTRING::from(signing::key_path(&dir).as_os_str());
     let sddl = unsafe {
         let mut needed = 0u32;
-        let _ = GetFileSecurityW(
-            &path,
-            DACL_SECURITY_INFORMATION.0,
-            PSECURITY_DESCRIPTOR::default(),
-            0,
-            &mut needed,
-        );
+        let _ = GetFileSecurityW(&path, DACL_SECURITY_INFORMATION.0, None, 0, &mut needed);
         let mut buf = vec![0u8; needed as usize];
         let sd = PSECURITY_DESCRIPTOR(buf.as_mut_ptr().cast());
-        assert!(
-            GetFileSecurityW(&path, DACL_SECURITY_INFORMATION.0, sd, needed, &mut needed).as_bool()
-        );
+        assert!(GetFileSecurityW(
+            &path,
+            DACL_SECURITY_INFORMATION.0,
+            Some(sd),
+            needed,
+            &mut needed
+        )
+        .as_bool());
         let mut text = PWSTR::null();
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
             sd,
@@ -793,7 +792,7 @@ fn the_key_is_readable_by_its_owner_only() {
         )
         .unwrap();
         let s = text.to_string().unwrap();
-        let _ = LocalFree(HLOCAL(text.0.cast()));
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
         s
     };
     // Protected from inheriting the folder's entries; one entry, for the
