@@ -47,7 +47,10 @@ nav { min-height: 76px; gap: 30px }
 .intro { position: relative; padding-block: 76px; z-index: 1; width: 51% }
 .kicker { display: flex; align-items: center; gap: 12px; color: var(--blue); font: 650 .8rem/1.4 var(--rfs-font-mono); text-transform: uppercase; letter-spacing: .075em }
 .kicker::before { content: ""; display: inline-block; width: 24px; height: 13px; margin-left: 3px; transform: skewX(-25deg); background: repeating-linear-gradient(90deg in oklab,#f06e2b 0 5px,transparent 5px 9px) }
-h1 { font: 850 clamp(4rem,7.45vw,6.15rem)/1.02 var(--rfs-font-display); text-transform: uppercase; margin: 20px 0 18px; letter-spacing: -.018em }
+/* Until the title's font has loaded, a bold system font narrowed to the same width stands in.
+   At its own width the title needs a second line, and everything below it jumps when the font arrives. */
+@font-face { font-family: "Title Fallback"; font-weight: 700 900; size-adjust: 67%; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"), local("Roboto-Bold"), local("Liberation Sans Bold"), local("LiberationSans-Bold") }
+h1 { font: 850 clamp(4rem,7.45vw,6.15rem)/1.02 "Big Shoulders Stencil","Title Fallback",var(--rfs-font-display); text-transform: uppercase; margin: 20px 0 18px; letter-spacing: -.018em }
 .lead { max-width: 26em; width: 95%; font-size: clamp(1.1rem,1.58vw,1.3rem); color: var(--ink); text-wrap: pretty }
 .actions { gap: 12px; flex-wrap: wrap }
 .intro .actions { margin-block: 30px 18px }
