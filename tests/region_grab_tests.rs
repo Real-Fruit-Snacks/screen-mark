@@ -1,7 +1,7 @@
 //! The region grab scrolling capture takes 10 to 20 times a second, on the
-//! real Windows desktop. Clamping and refusing need no pixels; the tests
-//! that grab skip (and say so) when the desktop can't be read, as while the
-//! workstation is locked or on a service account.
+//! real Windows desktop. Clamping and refusing need no pixels. The tests
+//! that grab read whatever is on your screen, so they run only when asked
+//! for by name with `--ignored`, as CI does.
 
 #![cfg(target_os = "windows")]
 
@@ -76,7 +76,10 @@ fn a_region_off_the_desktop_is_refused() {
     }
 }
 
+/// Skips, and says so, when the desktop can't be read, as while the
+/// workstation is locked or on a service account.
 #[test]
+#[ignore = "reads the screen"]
 fn a_region_grab_is_the_size_and_place_asked_and_opaque() {
     if whole_desktop().is_none() {
         return;

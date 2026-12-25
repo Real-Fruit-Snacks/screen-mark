@@ -34,6 +34,9 @@ jobs:
         run: cargo build --locked
       - name: Test
         run: cargo test --locked
+      # Left out of a plain `cargo test`, so that never reads a developer's screen.
+      - name: Test grabbing the screen
+        run: cargo test --locked --test region_grab_tests -- --ignored a_region_grab_is_the_size_and_place_asked_and_opaque
       - name: Clippy
         run: cargo clippy --locked -- -D warnings
       - name: Format check
