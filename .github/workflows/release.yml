@@ -89,6 +89,7 @@ jobs:
 
   build-linux:
     name: Build (Linux)
+    # Its glibc, 2.39, is the oldest one the binary runs on. docs/USAGE.md says so.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
