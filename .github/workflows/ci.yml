@@ -112,13 +112,20 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
-        with:
-          toolchain: stable
+      # Prebuilt: compiling it took over two minutes of every run. Pinned, with the checksum
+      # of its release archive from github.com/rustsec/rustsec/releases.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        env:
+          CARGO_AUDIT_VERSION: 0.23.0
+          CARGO_AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+        run: |
+          name="cargo-audit-x86_64-unknown-linux-musl-v$CARGO_AUDIT_VERSION"
+          curl -sSfL -o "$RUNNER_TEMP/audit.tgz" "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$CARGO_AUDIT_VERSION/$name.tgz"
+          echo "$CARGO_AUDIT_SHA256 *$RUNNER_TEMP/audit.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-audit"
       - name: Audit dependencies
-        run: cargo audit
+        run: |
+          "$RUNNER_TEMP/cargo-audit" audit
 
   art:
     # The Usage guide panel is generated; fail if docs/assets/panel-*.svg no longer match docs/art/make-panel.py.
