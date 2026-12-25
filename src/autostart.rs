@@ -55,7 +55,7 @@ fn is_enabled_windows() -> bool {
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        if RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_READ, &mut key).is_ok() {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_READ, &mut key).is_ok() {
             let new = RegQueryValueExW(key, w!("screen-mark"), None, None, None, None);
             // A 1.x (`HydroShot`) entry also counts; set_enabled replaces it.
             let old = RegQueryValueExW(key, w!("HydroShot"), None, None, None, None);
@@ -75,7 +75,7 @@ fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Res
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_WRITE, &mut key)
+        RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_WRITE, &mut key)
             .ok()
             .map_err(|e| e.to_string())?;
 
@@ -87,7 +87,7 @@ fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Res
             let value: Vec<u16> = exe_str.encode_utf16().chain(std::iter::once(0)).collect();
             let bytes: &[u8] =
                 std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-            RegSetValueExW(key, w!("screen-mark"), 0, REG_SZ, Some(bytes))
+            RegSetValueExW(key, w!("screen-mark"), None, REG_SZ, Some(bytes))
                 .ok()
                 .map_err(|e| e.to_string())?;
         } else {

@@ -357,7 +357,7 @@ mod win {
                 h as i32,
             )?;
             // This is a worker thread, so waiting here blocks nothing.
-            let result = engine.RecognizeAsync(&bitmap)?.get()?;
+            let result = engine.RecognizeAsync(&bitmap)?.join()?;
             let mut lines = Vec::new();
             for line in result.Lines()? {
                 let mut words = Vec::new();

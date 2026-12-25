@@ -53,7 +53,7 @@ mod host {
     use std::time::Duration;
 
     use windows::core::{w, HSTRING};
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
+    use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -81,9 +81,9 @@ mod host {
                 60,
                 320,
                 400,
-                HWND::default(),
                 None,
-                HINSTANCE::default(),
+                None,
+                None,
                 None,
             )
             .expect("a list box");
@@ -92,8 +92,8 @@ mod host {
                 SendMessageW(
                     list,
                     LB_ADDSTRING,
-                    WPARAM(0),
-                    LPARAM(line.as_ptr() as isize),
+                    Some(WPARAM(0)),
+                    Some(LPARAM(line.as_ptr() as isize)),
                 );
             }
             let _ = ShowWindow(list, SW_SHOWNOACTIVATE);
@@ -125,7 +125,7 @@ mod host {
             });
 
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

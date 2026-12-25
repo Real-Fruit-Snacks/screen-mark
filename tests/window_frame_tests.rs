@@ -52,7 +52,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             TPM_RETURNCMD | TPM_NONOTIFY,
             r.left + 60,
             r.top + 80,
-            0,
+            None,
             hwnd,
             None,
         );
@@ -90,7 +90,7 @@ unsafe fn make(class: PCWSTR, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, r: RECT)
         r.bottom - r.top,
         None,
         None,
-        HINSTANCE::default(),
+        None,
         None,
     )
     .expect("a test window")
@@ -339,7 +339,7 @@ fn a_covered_window_is_taken_from_its_own_picture_and_refusals_are_named() {
     // of the target, from the same process, with no title bar, so it
     // doesn't make the target count as covered.
     unsafe {
-        PostMessageW(hwnd(wins.target), OPEN_MENU, WPARAM(0), LPARAM(0)).unwrap();
+        PostMessageW(Some(hwnd(wins.target)), OPEN_MENU, WPARAM(0), LPARAM(0)).unwrap();
     }
     std::thread::sleep(Duration::from_millis(500));
     let list = window_detect::enumerate_windows();
@@ -366,7 +366,7 @@ fn a_covered_window_is_taken_from_its_own_picture_and_refusals_are_named() {
     assert!(!window_detect::covered(&own, at));
 
     unsafe {
-        PostMessageW(hwnd(wins.target), WM_CANCELMODE, WPARAM(0), LPARAM(0)).unwrap();
+        PostMessageW(Some(hwnd(wins.target)), WM_CANCELMODE, WPARAM(0), LPARAM(0)).unwrap();
         PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap();
     }
     thread.join().unwrap();

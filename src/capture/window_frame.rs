@@ -145,7 +145,7 @@ fn window_state(window: &DetectedWindow) -> WindowState {
     // SAFETY: these only read; any handle value is allowed, a stale one
     // just fails.
     unsafe {
-        let exists = IsWindow(h).as_bool();
+        let exists = IsWindow(Some(h)).as_bool();
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let mut affinity = 0u32;

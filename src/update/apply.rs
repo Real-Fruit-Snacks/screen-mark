@@ -143,7 +143,7 @@ fn installed_by_msi(exe: &Path) -> bool {
         if RegOpenKeyExW(
             HKEY_CURRENT_USER,
             w!("Software\\screen-mark"),
-            0,
+            None,
             KEY_READ,
             &mut key,
         )

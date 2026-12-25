@@ -723,7 +723,7 @@ mod win {
             // SAFETY: plain Win32 calls on a handle that may be stale,
             // which they allow.
             unsafe {
-                IsWindow(hwnd).as_bool()
+                IsWindow(Some(hwnd)).as_bool()
                     && !IsHungAppWindow(hwnd).as_bool()
                     && !owned_by_us(GetAncestor(hwnd, GA_ROOT))
             }
@@ -918,7 +918,7 @@ mod win {
     impl IUIAutomationStructureChangedEventHandler_Impl for Changed_Impl {
         fn HandleStructureChangedEvent(
             &self,
-            _sender: Option<&IUIAutomationElement>,
+            _sender: windows_core::Ref<IUIAutomationElement>,
             _change: StructureChangeType,
             _runtime_id: *const SAFEARRAY,
         ) -> windows::core::Result<()> {
@@ -930,9 +930,9 @@ mod win {
     impl IUIAutomationPropertyChangedEventHandler_Impl for Changed_Impl {
         fn HandlePropertyChangedEvent(
             &self,
-            _sender: Option<&IUIAutomationElement>,
+            _sender: windows_core::Ref<IUIAutomationElement>,
             _property: UIA_PROPERTY_ID,
-            _value: &windows::core::VARIANT,
+            _value: &windows::Win32::System::Variant::VARIANT,
         ) -> windows::core::Result<()> {
             self.0.scroll.fetch_add(1, Ordering::Relaxed);
             Ok(())
