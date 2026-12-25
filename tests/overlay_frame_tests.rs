@@ -3,6 +3,8 @@
 //! the patched frame to the same picture as one drawn from scratch, through
 //! long random sessions of everything a user can do in the overlay.
 
+use std::sync::{RwLock, RwLockReadGuard};
+
 use screen_mark::capture::CapturedScreen;
 use screen_mark::config::Config;
 use screen_mark::geometry::Point;
@@ -18,12 +20,13 @@ use tiny_skia::Pixmap;
 const W: u32 = 480;
 const H: u32 = 360;
 
-/// The theme is one setting for the whole process, and one test here
-/// switches it; tests that draw take turns.
-static DRAWING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The theme is one setting for the whole process. Tests that draw in the
+/// dark theme share it and run side by side; the one that switches it waits
+/// until it has it alone.
+static THEME: RwLock<()> = RwLock::new(());
 
-fn my_turn() -> std::sync::MutexGuard<'static, ()> {
-    DRAWING.lock().unwrap_or_else(|e| e.into_inner())
+fn dark_theme() -> RwLockReadGuard<'static, ()> {
+    THEME.read().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A capture with no two neighbouring pixels alike, so a patch that is a
@@ -274,7 +277,17 @@ fn session_of(
     config: &Config,
     make: impl Fn(&Config) -> OverlayState,
 ) -> f64 {
-    let _turn = my_turn();
+    let _theme = dark_theme();
+    session_in_this_theme(seed, steps, config, make)
+}
+
+/// `session_of`, for a test that already holds the theme.
+fn session_in_this_theme(
+    seed: u64,
+    steps: usize,
+    config: &Config,
+    make: impl Fn(&Config) -> OverlayState,
+) -> f64 {
     let keymap = KeyMap::from_report(&config.key_report());
     let mut rng = Rng(seed);
     let mut o = make(config);
@@ -345,16 +358,18 @@ fn a_patched_frame_always_equals_a_fresh_one() {
     // How much patching saves is measured where it means something, on a
     // screen-sized frame, in `moving_the_pointer_changes_a_small_part_of_the_frame`.
     // Here the frame is small and the session may draw a spotlight.
-    for seed in [1, 2, 3, 4] {
-        session(seed, 700, &Config::default(), |_| {});
-    }
+    std::thread::scope(|s| {
+        for seed in [1, 2, 3, 4] {
+            s.spawn(move || session(seed, 700, &Config::default(), |_| {}));
+        }
+    });
 }
 
 #[test]
 fn a_toast_that_runs_out_between_two_renders_is_drawn_by_both() {
     // Drawing never reads the clock: the app lets the toast run out once,
     // before a frame, so two pictures of one state always agree.
-    let _turn = my_turn();
+    let _theme = dark_theme();
     let mut o = OverlayState::new(capture(W, H), &Config::default());
     o.show_toast("Style: dashed".into(), 40);
     let mut patched = Pixmap::new(W, H).unwrap();
@@ -387,18 +402,15 @@ fn also_without_the_magnifier_and_in_the_light_theme() {
     let mut config = Config::default();
     config.general.magnifier = false;
     config.general.finish_on_release = true;
-    // A second lock around the session's own would deadlock, so the theme
-    // is switched inside the session's setup, which runs under its lock.
-    session(21, 400, &config, |_| {
-        screen_mark::theme::set_mode(screen_mark::theme::ThemeMode::Light);
-    });
-    let _turn = my_turn();
+    let _alone = THEME.write().unwrap_or_else(|e| e.into_inner());
+    screen_mark::theme::set_mode(screen_mark::theme::ThemeMode::Light);
+    session_in_this_theme(21, 400, &config, |c| OverlayState::new(capture(W, H), c));
     screen_mark::theme::set_mode(screen_mark::theme::ThemeMode::Dark);
 }
 
 #[test]
 fn moving_the_pointer_changes_a_small_part_of_the_frame() {
-    let _turn = my_turn();
+    let _theme = dark_theme();
     let (w, h) = (1920u32, 1080u32);
     let config = Config::default();
     let mut o = OverlayState::new(capture(w, h), &config);
@@ -495,7 +507,7 @@ fn moving_the_pointer_changes_a_small_part_of_the_frame() {
 
 #[test]
 fn the_background_is_the_capture_dimmed_outside_the_region() {
-    let _turn = my_turn();
+    let _theme = dark_theme();
     let (w, h) = (400u32, 300u32);
     let shot = capture(w, h);
     let mut o = OverlayState::new(shot.clone(), &Config::default());
@@ -690,7 +702,7 @@ fn every_kind() -> Vec<screen_mark::tools::Annotation> {
 
 #[test]
 fn also_with_every_kind_of_annotation_being_moved_about() {
-    for seed in [31, 32] {
+    let moved_about = |seed| {
         session(seed, 400, &Config::default(), |o| {
             o.selection = Some(Selection {
                 x: 30.0,
@@ -704,7 +716,12 @@ fn also_with_every_kind_of_annotation_being_moved_about() {
             o.active_tool = ToolKind::Select;
             o.selected_index = Some(7);
         });
-    }
+    };
+    std::thread::scope(|s| {
+        for seed in [31, 32] {
+            s.spawn(move || moved_about(seed));
+        }
+    });
 }
 
 #[test]
@@ -769,11 +786,16 @@ fn editing(iw: u32, ih: u32, config: &Config) -> OverlayState {
 fn also_marking_up_an_image_zoomed_and_moved_about() {
     // Bigger than the window: it opens zoomed out to fit, at a zoom that
     // is none of the levels.
-    session_of(61, 500, &Config::default(), |c| editing(1300, 900, c));
+    let zoomed_out = || session_of(61, 500, &Config::default(), |c| editing(1300, 900, c));
     // Smaller: it opens 1:1 in the middle, with the backdrop around it.
-    session_of(62, 500, &Config::default(), |c| editing(200, 150, c));
+    let small = || session_of(62, 500, &Config::default(), |c| editing(200, 150, c));
     // Much bigger: zoomed out past the smallest level.
-    session_of(63, 200, &Config::default(), |c| editing(9000, 700, c));
+    let huge = || session_of(63, 200, &Config::default(), |c| editing(9000, 700, c));
+    std::thread::scope(|s| {
+        s.spawn(zoomed_out);
+        s.spawn(small);
+        s.spawn(huge);
+    });
 }
 
 #[test]
@@ -786,7 +808,7 @@ fn also_with_every_kind_of_annotation_at_several_zooms_and_offsets() {
         (75, 16.0, -1700.0, -2900.0),
         (76, 1.0, 37.0, -11.0),
     ];
-    for (seed, zoom, x, y) in views {
+    let at_view = |(seed, zoom, x, y)| {
         session_of(seed, 250, &Config::default(), |c| {
             let mut o = editing(W, H, c);
             o.annotations = every_kind();
@@ -800,7 +822,12 @@ fn also_with_every_kind_of_annotation_at_several_zooms_and_offsets() {
             o.selected_index = Some(7);
             o
         });
-    }
+    };
+    std::thread::scope(|s| {
+        for view in views {
+            s.spawn(move || at_view(view));
+        }
+    });
 }
 
 #[test]
