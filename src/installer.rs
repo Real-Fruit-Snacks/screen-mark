@@ -312,6 +312,46 @@ fn create_shortcut(exe_path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Tell a window that the user's environment variables have changed. Explorer
+/// reads them again then, so a terminal opened afterwards has the new PATH.
+///
+/// The message carries a pointer to text, so it has to be sent and waited
+/// for: Windows refuses to post it (ERROR_MESSAGE_SYNC_ONLY).
+#[cfg(target_os = "windows")]
+pub fn announce_environment_change(
+    window: windows::Win32::Foundation::HWND,
+) -> windows::core::Result<()> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let what = windows::core::w!("Environment");
+    // SAFETY: `what` is a static string, and the call returns only once the
+    // window has handled the message or 5 seconds have passed.
+    let answered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(what.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            5000,
+            None,
+        )
+    };
+    if answered.0 == 0 {
+        return Err(windows::core::Error::from_win32());
+    }
+    Ok(())
+}
+
+/// `announce_environment_change` to every window on the desktop.
+#[cfg(target_os = "windows")]
+fn broadcast_environment_change() {
+    use windows::Win32::UI::WindowsAndMessaging::HWND_BROADCAST;
+    if let Err(e) = announce_environment_change(HWND_BROADCAST) {
+        eprintln!("[!] Could not announce the new PATH: {e}. It applies after you sign in again.");
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
     use windows::core::*;
@@ -380,18 +420,8 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
         }
 
         let _ = RegCloseKey(key);
-
-        // Broadcast WM_SETTINGCHANGE so Explorer picks up the new PATH
-        use windows::Win32::Foundation::{LPARAM, WPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::*;
-        let param = w!("Environment");
-        let _ = PostMessageW(
-            HWND_BROADCAST,
-            WM_SETTINGCHANGE,
-            WPARAM(0),
-            LPARAM(param.as_ptr() as isize),
-        );
     }
+    broadcast_environment_change();
 
     println!("Added to user PATH");
     Ok(())
@@ -454,17 +484,8 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
         }
 
         let _ = RegCloseKey(key);
-
-        use windows::Win32::Foundation::{LPARAM, WPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::*;
-        let param = w!("Environment");
-        let _ = PostMessageW(
-            HWND_BROADCAST,
-            WM_SETTINGCHANGE,
-            WPARAM(0),
-            LPARAM(param.as_ptr() as isize),
-        );
     }
+    broadcast_environment_change();
 
     println!("Removed from user PATH");
     Ok(())

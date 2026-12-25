@@ -5,6 +5,7 @@ Changes to Screen Mark for Windows and Linux.
 ## Unreleased
 
 - Releases carry build provenance: `gh attestation verify` shows that GitHub built a download from this repository, and from which commit.
+- After Screen Mark installs itself, a new terminal finds `screen-mark` right away. Windows refused the message that announces the changed PATH, so it only worked after signing out.
 
 ## [3.0.2] - 2026-12-19
 
