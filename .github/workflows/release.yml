@@ -10,7 +10,8 @@ name: Release
 #
 # Pushing a v* tag publishes a release. Running the workflow by hand
 # (workflow_dispatch) builds and packages everything as workflow artifacts and
-# publishes nothing, so it works as a dry run.
+# publishes no release, so it works as a dry run. For a version that is not out yet it does
+# sign the files publicly (below).
 #
 # Either way the three downloads get a build provenance attestation, which ties each file to
 # the workflow run and commit it was built from. Check one with:
@@ -181,8 +182,21 @@ jobs:
           fi
       - name: Write checksums
         run: cd dist && sha256sum screen-mark-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # Attestations are public and can't be taken back. A version that already has a release
+      # gets no second set: not from a dry run, nor from the tag of a release published by hand.
+      - name: Check whether this version is already out
+        id: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$VERSION" <<< "$tags"; then
+            echo "::warning::$VERSION is already released, so these files get no attestation."
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
       # On dry runs too: a maintainer can publish those files directly (see the release job).
       - name: Attest the downloads
+        if: steps.out.outputs.released != 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/screen-mark-*

@@ -2,9 +2,9 @@
 
 Changes to Screen Mark for Windows and Linux.
 
-## Unreleased
+## [3.0.3] - 2026-12-25
 
-- The Windows program is 8% smaller.
+- The Windows program is 5% smaller. The libraries it is built with are up to date.
 - Releases carry build provenance: `gh attestation verify` shows that GitHub built a download from this repository, and from which commit.
 - After Screen Mark installs itself, a new terminal finds `screen-mark` right away. Windows refused the message that announces the changed PATH, so it only worked after signing out.
 
