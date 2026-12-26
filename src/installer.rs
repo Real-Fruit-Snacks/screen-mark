@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[cfg(target_os = "windows")]
-use windows::Win32::System::Registry::HKEY;
+use windows::Win32::System::Registry::{HKEY, REG_EXPAND_SZ, REG_VALUE_TYPE};
 
 /// Show a Windows message box (no-op on other platforms).
 #[cfg(target_os = "windows")]
@@ -169,6 +169,9 @@ pub fn install() -> Result<(), String> {
             }
         }
 
+        // Windows may not let PATH be read. Find out before anything is changed.
+        let environment = EnvironmentKey::open()?;
+
         // 1. Copy exe to install dir
         std::fs::create_dir_all(&dest_dir)
             .map_err(|e| format!("Failed to create {}: {e}", dest_dir.display()))?;
@@ -196,7 +199,7 @@ pub fn install() -> Result<(), String> {
         create_shortcut(&dest_exe)?;
 
         // 3. Add to user PATH via registry
-        add_to_path(&dest_dir)?;
+        add_to_path(&environment, &dest_dir)?;
 
         // 4. Register autostart (use the *installed* path, not current_exe)
         let startup = match crate::autostart::set_enabled_for(true, Some(&dest_exe)) {
@@ -232,13 +235,16 @@ pub fn uninstall() -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
+        // Windows may not let PATH be read. Find out before anything is changed.
+        let environment = EnvironmentKey::open()?;
+        let dest_dir = install_dir()?;
+
         // 1. Remove autostart and the notification app id
         let _ = crate::autostart::set_enabled(false);
         crate::notify::unregister_app_id();
 
         // 2. Remove from PATH
-        let dest_dir = install_dir()?;
-        remove_from_path(&dest_dir)?;
+        remove_from_path(&environment, &dest_dir)?;
 
         // 3. Remove Start Menu shortcut
         let sm_dir = start_menu_dir()?;
@@ -366,21 +372,22 @@ pub fn registry_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The text in a registry value. The NUL at the end can be missing.
+/// The text in a registry value, or `None` when it isn't UTF-16. The NUL at
+/// the end can be missing.
 #[cfg(target_os = "windows")]
-pub fn registry_text(value: &[u8]) -> String {
+pub fn registry_text(value: &[u8]) -> Option<String> {
     let wide: Vec<u16> = value
         .as_chunks::<2>()
         .0
         .iter()
         .map(|unit| u16::from_le_bytes(*unit))
         .collect();
-    String::from_utf16_lossy(&wide)
-        .trim_end_matches('\0')
-        .to_string()
+    let text = String::from_utf16(&wide).ok()?;
+    Some(text.trim_end_matches('\0').to_string())
 }
 
-/// The registry key that holds the user's environment variables.
+/// The registry key that holds the user's environment variables, with a PATH
+/// that can be read or none at all.
 #[cfg(target_os = "windows")]
 struct EnvironmentKey(HKEY);
 
@@ -403,7 +410,9 @@ impl EnvironmentKey {
         }
         .ok()
         .map_err(|e| format!("Failed to open Environment key: {e}"))?;
-        Ok(Self(key))
+        let opened = Self(key);
+        read_path(opened.0)?;
+        Ok(opened)
     }
 }
 
@@ -415,11 +424,11 @@ impl Drop for EnvironmentKey {
     }
 }
 
-/// The PATH kept in `key`, or `None` when there is none yet. Any other
-/// reason for not getting it is an error: taken for an empty PATH, it would
-/// be replaced by one that holds nothing but Screen Mark.
+/// The PATH kept in `key` and its type, or `None` when there is none yet. Any
+/// other reason for not getting it is an error: taken for an empty PATH, it
+/// would be replaced by one that holds nothing but Screen Mark.
 #[cfg(target_os = "windows")]
-fn read_path(key: HKEY) -> Result<Option<String>, String> {
+fn read_path(key: HKEY) -> Result<Option<(REG_VALUE_TYPE, String)>, String> {
     use windows::core::w;
     use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows::Win32::System::Registry::*;
@@ -460,17 +469,18 @@ fn read_path(key: HKEY) -> Result<Option<String>, String> {
     .ok()
     .map_err(failed)?;
     value.truncate(size as usize);
-    Ok(Some(registry_text(&value)))
+    let text = registry_text(&value).ok_or("Failed to read PATH: it is not text")?;
+    Ok(Some((kind, text)))
 }
 
 #[cfg(target_os = "windows")]
-fn write_path(key: HKEY, path: &str) -> Result<(), String> {
+fn write_path(key: HKEY, kind: REG_VALUE_TYPE, path: &str) -> Result<(), String> {
     use windows::core::w;
-    use windows::Win32::System::Registry::{RegSetValueExW, REG_EXPAND_SZ};
+    use windows::Win32::System::Registry::RegSetValueExW;
 
     let value = registry_bytes(path);
     // SAFETY: the name is a literal that ends in NUL, and `value` outlives the call that copies it.
-    unsafe { RegSetValueExW(key, w!("Path"), None, REG_EXPAND_SZ, Some(&value)) }
+    unsafe { RegSetValueExW(key, w!("Path"), None, kind, Some(&value)) }
         .ok()
         .map_err(|e| format!("Failed to update PATH: {e}"))
 }
@@ -479,7 +489,7 @@ fn write_path(key: HKEY, path: &str) -> Result<(), String> {
 /// already.
 #[cfg(target_os = "windows")]
 pub fn add_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
-    let current = read_path(key)?.unwrap_or_default();
+    let (kind, current) = read_path(key)?.unwrap_or((REG_EXPAND_SZ, String::new()));
     let lower_dir = dir.to_lowercase();
     if current
         .split(';')
@@ -492,14 +502,14 @@ pub fn add_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
     } else {
         format!("{};{}", current.trim_end_matches(';'), dir)
     };
-    write_path(key, &new_path)?;
+    write_path(key, kind, &new_path)?;
     Ok(true)
 }
 
 /// Take `dir` out of the PATH kept in `key`. False when there is no PATH.
 #[cfg(target_os = "windows")]
 pub fn remove_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
-    let Some(current) = read_path(key)?.filter(|p| !p.is_empty()) else {
+    let Some((kind, current)) = read_path(key)?.filter(|(_, p)| !p.is_empty()) else {
         return Ok(false);
     };
     let lower_dir = dir.to_lowercase();
@@ -507,14 +517,13 @@ pub fn remove_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
         .split(';')
         .filter(|p| !p.trim().is_empty() && p.trim().to_lowercase() != lower_dir)
         .collect();
-    write_path(key, &left.join(";"))?;
+    write_path(key, kind, &left.join(";"))?;
     Ok(true)
 }
 
 #[cfg(target_os = "windows")]
-fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
-    let key = EnvironmentKey::open()?;
-    if add_path_entry(key.0, &dir.to_string_lossy())? {
+fn add_to_path(environment: &EnvironmentKey, dir: &std::path::Path) -> Result<(), String> {
+    if add_path_entry(environment.0, &dir.to_string_lossy())? {
         broadcast_environment_change();
         println!("Added to user PATH");
     }
@@ -522,9 +531,8 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
-    let key = EnvironmentKey::open()?;
-    if remove_path_entry(key.0, &dir.to_string_lossy())? {
+fn remove_from_path(environment: &EnvironmentKey, dir: &std::path::Path) -> Result<(), String> {
+    if remove_path_entry(environment.0, &dir.to_string_lossy())? {
         broadcast_environment_change();
         println!("Removed from user PATH");
     }
