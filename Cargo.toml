@@ -12,6 +12,8 @@ rust-version = "1.88"
 [dependencies]
 winit = "0.30"
 softbuffer = "0.4"
+# 0.12 rounds the edges of a rectangle differently, so a highlight drawn while zoomed
+# could end a pixel off, and winit still brings 0.11 in on Linux.
 tiny-skia = "0.11"
 tray-icon = "0.19"
 # Only the formats screen-mark reads and writes. The default feature set also
@@ -26,11 +28,11 @@ chrono = "0.4"
 global-hotkey = "0.6"
 fontdue = "0.9"
 # System fonts for characters the embedded font lacks (see src/font.rs).
-# Both are already in the tree through resvg; these pin the same versions.
-fontdb = "0.22"
-ttf-parser = "0.24"
+fontdb = "0.24"
+# The version fontdue uses; it adds no package.
+ttf-parser = "0.25"
 unicode-segmentation = "1"
-toml = "0.8"
+toml = "1"
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
 clap = { version = "4", features = ["derive"] }
@@ -38,7 +40,9 @@ notify-rust = "4"
 ureq = "2"
 serde_json = "1"
 base64 = "0.22"
-resvg = "0.44"
+# The toolbar's icons, which hold no text and no pictures: without the default
+# features, resvg leaves out its text shaping and its picture formats.
+resvg = { version = "0.46", default-features = false }
 # The updater (src/update): ring checks a release's signature and SHA-256,
 # flate2 reads the program out of the downloaded archive. Both are already
 # in the tree (ureq's TLS, the PNG codec); these add no packages.
