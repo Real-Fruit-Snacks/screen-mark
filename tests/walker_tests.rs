@@ -266,13 +266,13 @@ fn a_walk_that_is_stopped_sends_nothing_but_still_stops_its_watches() {
 #[test]
 fn reading_stops_when_the_time_for_walks_is_spent() {
     let mut fake = Fake {
-        read_time: Duration::from_millis(40),
+        read_time: Duration::from_millis(300),
         ..Fake::default()
     };
     let log = fake.log.clone();
-    // Started long enough ago that 20 ms of the budget is left: the first
+    // Started long enough ago that 200 ms of the budget is left: the first
     // read ends past it and is not kept, and the second is never begun.
-    let started = Instant::now() - WALK_BUDGET + Duration::from_millis(20);
+    let started = Instant::now() - WALK_BUDGET + Duration::from_millis(200);
     let (snapshot, watches) = walk(&mut fake, &request(vec![0, 1]), started, &never);
     let snapshot = snapshot.unwrap();
     assert_eq!(log.count("read"), 1);
