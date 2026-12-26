@@ -31,7 +31,8 @@ try {
         if ($installed.Value -ne "$before;$own") { $failed = $true; "::error::Expected the Path to be $before;$own" }
         if ($removed.Value -ne $before) { $failed = $true; '::error::Removing the program did not bring the Path back.' }
         # Without a variable in it, the kind makes no difference.
-        if ($before.Contains('%') -and @($installed.Kind, $removed.Kind) -ne 'ExpandString') { $failed = $true; '::error::%USERPROFILE% in the Path stops working.' }
+        $kinds = if ($before.Contains('%')) { @('ExpandString') } else { 'ExpandString', 'String' }
+        if ($installed.Kind -notin $kinds -or $removed.Kind -notin $kinds) { $failed = $true; '::error::The Path has changed its kind, so it stops working.' }
     }
 } finally {
     if ($null -eq $original.Value) { $environment.DeleteValue('Path', $false) }
