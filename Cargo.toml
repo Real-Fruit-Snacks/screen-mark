@@ -69,6 +69,14 @@ opt-level = 1
 lto = "fat"
 codegen-units = 1
 
+# Optimized local builds: `cargo build --profile fast`. Without LTO across crates, and
+# incremental, so a rebuild after a change takes a fraction of the time `--release` needs.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
