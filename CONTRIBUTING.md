@@ -13,7 +13,10 @@ git clone https://github.com/Real-Fruit-Snacks/screen-mark
 cd screen-mark
 cargo build
 cargo run                       # debug builds never self-install
+cargo build --profile fast      # optimized, in target/fast/
 ```
+
+Use the `fast` profile when you need an optimized build while you work. After a change it rebuilds in a fraction of the time `--release` takes, because `--release` optimizes across every crate to make the downloads smaller. The first build takes about as long with either. On Windows it asks to install itself when you run it, as a release does.
 
 Rust 1.88 or later (`rust-version` in `Cargo.toml`; CI builds with exactly that version). Linux needs `libxkbcommon-dev libwayland-dev libglib2.0-dev libgtk-3-dev libxdo-dev` (the same list CI installs).
 
