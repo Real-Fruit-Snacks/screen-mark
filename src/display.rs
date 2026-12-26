@@ -148,17 +148,22 @@ mod win {
         )
     }
 
+    /// # Safety
+    ///
+    /// `data` points to a `Vec<Monitor>` that nothing else uses during the call.
     unsafe extern "system" fn collect(
         hmon: HMONITOR,
         _hdc: HDC,
         _clip: *mut RECT,
         data: LPARAM,
     ) -> BOOL {
+        // SAFETY: `monitors`, the only caller, passes its own list and waits for the calls to end.
         let list = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
+        // SAFETY: `hmon` comes from Windows for this call, and `info` says its own size.
         if unsafe { GetMonitorInfoW(hmon, &mut info) }.as_bool() {
             list.push(Monitor {
                 area: rect(info.rcMonitor),
@@ -170,6 +175,7 @@ mod win {
 
     pub fn monitors() -> Vec<Monitor> {
         let mut list: Vec<Monitor> = Vec::new();
+        // SAFETY: `collect` runs on this thread before the call returns, and `list` outlives it.
         unsafe {
             let _ = EnumDisplayMonitors(
                 None,
@@ -183,6 +189,7 @@ mod win {
 
     pub fn pointer() -> Option<(i32, i32)> {
         let mut p = POINT::default();
+        // SAFETY: `p` lives until the call returns.
         unsafe { GetCursorPos(&mut p) }.ok()?;
         Some((p.x, p.y))
     }

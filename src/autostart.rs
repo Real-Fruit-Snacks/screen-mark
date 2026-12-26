@@ -52,6 +52,8 @@ fn is_enabled_windows() -> bool {
     use windows::core::*;
     use windows::Win32::System::Registry::*;
 
+    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it
+    // is closed once.
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -69,9 +71,12 @@ fn is_enabled_windows() -> bool {
 
 #[cfg(target_os = "windows")]
 fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Result<(), String> {
+    use crate::installer::registry_bytes;
     use windows::core::*;
     use windows::Win32::System::Registry::*;
 
+    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and the
+    // value outlives the call that copies it.
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -83,11 +88,8 @@ fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Res
             let exe = exe_path.ok_or("exe_path required when enabling autostart")?;
             // Quote the path: unquoted Run values containing spaces are parsed
             // CreateProcess-style (tries "C:\Users\First.exe" first).
-            let exe_str = format!("\"{}\"", exe.to_string_lossy());
-            let value: Vec<u16> = exe_str.encode_utf16().chain(std::iter::once(0)).collect();
-            let bytes: &[u8] =
-                std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-            RegSetValueExW(key, w!("screen-mark"), None, REG_SZ, Some(bytes))
+            let value = registry_bytes(&format!("\"{}\"", exe.to_string_lossy()));
+            RegSetValueExW(key, w!("screen-mark"), None, REG_SZ, Some(&value))
                 .ok()
                 .map_err(|e| e.to_string())?;
         } else {

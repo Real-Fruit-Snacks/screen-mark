@@ -769,6 +769,7 @@ fn the_key_is_readable_by_its_owner_only() {
     let dir = scratch("private");
     signing::load_or_create_key(&dir).unwrap();
     let path = HSTRING::from(signing::key_path(&dir).as_os_str());
+    // SAFETY: `buf` has the size Windows asked for, and the text it returns is freed once.
     let sddl = unsafe {
         let mut needed = 0u32;
         let _ = GetFileSecurityW(&path, DACL_SECURITY_INFORMATION.0, None, 0, &mut needed);

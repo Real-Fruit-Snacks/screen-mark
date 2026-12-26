@@ -13,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// The virtual desktop, every monitor included.
 fn desktop() -> Rect {
+    // SAFETY: takes and returns plain numbers.
     unsafe {
         Rect::new(
             GetSystemMetrics(SM_XVIRTUALSCREEN),

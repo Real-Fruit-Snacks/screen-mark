@@ -13,6 +13,7 @@ fn message_box(title: &str, msg: &str, error: bool) {
     } else {
         MB_OK | MB_ICONINFORMATION
     };
+    // SAFETY: both strings end in NUL and live until the box closes.
     unsafe {
         let _ = MessageBoxW(
             None,
@@ -102,6 +103,7 @@ pub fn confirm_install() -> bool {
         .chain(std::iter::once(0))
         .collect();
     let wide_msg: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both strings end in NUL and live until the box closes.
     unsafe {
         MessageBoxW(
             None,
@@ -352,6 +354,29 @@ fn broadcast_environment_change() {
     }
 }
 
+/// Text as the registry keeps it: UTF-16 with a NUL at the end.
+#[cfg(target_os = "windows")]
+pub fn registry_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// The text in a registry value. The NUL at the end can be missing.
+#[cfg(target_os = "windows")]
+pub fn registry_text(value: &[u8]) -> String {
+    let wide: Vec<u16> = value
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit))
+        .collect();
+    String::from_utf16_lossy(&wide)
+        .trim_end_matches('\0')
+        .to_string()
+}
+
 #[cfg(target_os = "windows")]
 fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
     use windows::core::*;
@@ -359,6 +384,9 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
 
     let dir_str = dir.to_string_lossy();
 
+    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it is
+    // closed on every path. `buf` has the size Windows is told, and the new value outlives the
+    // call that copies it.
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Environment");
@@ -392,11 +420,7 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
                 let _ = RegCloseKey(key);
                 return Err(format!("Failed to read PATH: {e}"));
             }
-            let wide: &[u16] =
-                std::slice::from_raw_parts(buf.as_ptr() as *const u16, buf.len() / 2);
-            String::from_utf16_lossy(wide)
-                .trim_end_matches('\0')
-                .to_string()
+            registry_text(&buf)
         } else {
             String::new()
         };
@@ -418,9 +442,8 @@ fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
             format!("{};{}", current_path.trim_end_matches(';'), dir_str)
         };
 
-        let value: Vec<u16> = new_path.encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes: &[u8] = std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(bytes)).ok() {
+        let value = registry_bytes(&new_path);
+        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(&value)).ok() {
             let _ = RegCloseKey(key);
             return Err(format!("Failed to update PATH: {e}"));
         }
@@ -440,6 +463,9 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
 
     let dir_str = dir.to_string_lossy().to_lowercase();
 
+    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it is
+    // closed on every path. `buf` has the size Windows is told, and the new value outlives the
+    // call that copies it.
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Environment");
@@ -477,10 +503,7 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
             return Err(format!("Failed to read PATH: {e}"));
         }
 
-        let wide: &[u16] = std::slice::from_raw_parts(buf.as_ptr() as *const u16, buf.len() / 2);
-        let current = String::from_utf16_lossy(wide)
-            .trim_end_matches('\0')
-            .to_string();
+        let current = registry_text(&buf);
 
         let new_path: Vec<&str> = current
             .split(';')
@@ -488,9 +511,8 @@ fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
             .collect();
         let new_path = new_path.join(";");
 
-        let value: Vec<u16> = new_path.encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes: &[u8] = std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
-        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(bytes)).ok() {
+        let value = registry_bytes(&new_path);
+        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(&value)).ok() {
             let _ = RegCloseKey(key);
             return Err(format!("Failed to update PATH: {e}"));
         }
@@ -513,6 +535,7 @@ fn schedule_delete_on_reboot(path: &std::path::Path) {
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
+    // SAFETY: `wide` ends in NUL and lives until the call returns.
     unsafe {
         let result = MoveFileExW(
             PCWSTR(wide.as_ptr()),

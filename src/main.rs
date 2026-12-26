@@ -1904,6 +1904,8 @@ fn only_instance(wait: bool) -> bool {
 
     let give_up = Instant::now() + Duration::from_secs(20);
     loop {
+        // SAFETY: the name is a literal that ends in NUL, and the error is read straight after the
+        // call that sets it.
         unsafe {
             let Ok(m) = CreateMutexW(None, false, w!("screen-mark.SingleInstance")) else {
                 return true;
@@ -2239,6 +2241,7 @@ fn main() {
     #[cfg(target_os = "windows")]
     if std::env::args_os().nth(1).is_some() {
         use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        // SAFETY: takes a constant.
         let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
         HAS_CONSOLE.store(attached, std::sync::atomic::Ordering::Relaxed);
     }
@@ -2260,6 +2263,7 @@ fn main() {
             SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         };
         use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        // SAFETY: a constant, and a string that lives until the call returns.
         unsafe {
             // Physical pixels everywhere, including `capture --clipboard`,
             // which never creates a winit event loop (winit would set this).

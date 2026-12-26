@@ -60,6 +60,8 @@ pub fn enumerate_windows() -> Vec<DetectedWindow> {
         // `enumerate_windows`.
         let found = &mut *(lparam.0 as *mut Vec<DetectedWindow>);
 
+        // SAFETY: Windows passes a window that was there a moment ago; for one that is gone the calls
+        // fail. Each value written to lives until its call returns and is as large as the call is told.
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
                 return BOOL(1);
@@ -113,6 +115,7 @@ pub fn enumerate_windows() -> Vec<DetectedWindow> {
 
     let mut found: Vec<DetectedWindow> = Vec::new();
 
+    // SAFETY: the callback runs on this thread before the call returns, and `found` outlives it.
     unsafe {
         let _ = EnumWindows(
             Some(enum_callback),

@@ -576,6 +576,7 @@ fn no_activate(window: &Window) {
     if let Ok(h) = window.window_handle() {
         if let RawWindowHandle::Win32(w) = h.as_raw() {
             let hwnd = HWND(w.hwnd.get() as *mut core::ffi::c_void);
+            // SAFETY: `window` is alive, so its handle is too, and only numbers are passed.
             unsafe {
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
                 SetWindowLongPtrW(
