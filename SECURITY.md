@@ -6,11 +6,13 @@ Screen Mark receives fixes on the latest 3.x release. If you use an older versio
 
 ## Reporting
 
-Keep report details private. If **Report a vulnerability** appears under **Security**, send the report there. Otherwise, [request a private contact](https://github.com/Real-Fruit-Snacks/.github/issues/new?title=Private%20contact%20request). That request is public. Leave out the details and any attachments.
+Keep sensitive details private. Leave identifying information, logs and attachments out of public issues and pull requests.
 
-In the private report, include the app version, operating system, observed behavior and impact. Use a sample image and remove personal information before sharing logs or screenshots.
+Open the affected repository’s **Security** tab and choose [**Report a vulnerability**](https://github.com/Real-Fruit-Snacks/screen-mark/security/advisories/new) if it’s available. Otherwise, [request a private contact](https://github.com/Real-Fruit-Snacks/.github/issues/new?template=contact.yml). That request is public, so leave out the details.
 
-I acknowledge reports within 48 hours and give a first assessment within a week. We’ll agree on disclosure timing together.
+Once you have a private channel, include the app version, operating system, observed behavior and impact. Use a sample image and remove personal information before sharing logs or screenshots.
+
+Expect an acknowledgement within seven days. Once the issue is confirmed, the maintainer will explain the planned fix or mitigation. We’ll agree on disclosure timing together.
 
 ## In scope
 
