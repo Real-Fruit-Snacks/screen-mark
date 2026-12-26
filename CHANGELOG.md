@@ -2,6 +2,11 @@
 
 Changes to Screen Mark for Windows and Linux.
 
+## [Unreleased]
+
+- `screen-mark install` stops when Windows can't read your PATH. Until now it could replace it with one that holds only Screen Mark.
+- The Windows program is 11% smaller.
+
 ## [3.0.3] - 2026-12-25
 
 - The Windows program is 5% smaller. The libraries it is built with are up to date.
