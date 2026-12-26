@@ -4,7 +4,7 @@ Changes to Screen Mark for Windows and Linux.
 
 ## [Unreleased]
 
-- `screen-mark install` and `uninstall` stop before they change anything when Windows can't read your PATH. Until now they could replace it with one that holds only Screen Mark.
+- `screen-mark install` stops before it changes anything when Windows can't read your PATH. Until now it could replace it with one that holds only Screen Mark. `screen-mark uninstall` leaves such a PATH alone and says so.
 - Installing keeps the type of your PATH, so a folder with a `%` in its name stays as it is.
 - The Windows program is 11% smaller.
 
