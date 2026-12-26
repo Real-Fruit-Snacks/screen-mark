@@ -841,15 +841,10 @@ fn render_with(
             thickness,
             style,
         } => {
-            let mut paint = Paint::default();
-            let c: tiny_skia::Color = (*color).into();
-            paint.set_color(c);
-            paint.anti_alias = true;
-
             let rect = tiny_skia::Rect::from_xywh(top_left.x, top_left.y, size.width, size.height);
             if let Some(rect) = rect {
                 let path = PathBuilder::from_rect(rect);
-                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
+                draw_shape(pixmap, &path, &solid(*color), *thickness, *style, ts);
             }
         }
         Annotation::Arrow {
@@ -858,66 +853,18 @@ fn render_with(
             color,
             thickness,
             style,
-        } => {
-            let mut paint = Paint::default();
-            let c: tiny_skia::Color = (*color).into();
-            paint.set_color(c);
-            paint.anti_alias = true;
-
-            // Draw shaft
-            let mut pb = PathBuilder::new();
-            pb.move_to(start.x, start.y);
-            pb.line_to(end.x, end.y);
-            if let Some(path) = pb.finish() {
-                let stroke = shape_stroke(*thickness, *style);
-                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
-            }
-
-            // Draw arrowhead (filled triangle)
-            let points = arrowhead_points(*start, *end, *thickness);
-            if points.len() == 3 {
-                let mut pb = PathBuilder::new();
-                pb.move_to(points[0].x, points[0].y);
-                pb.line_to(points[1].x, points[1].y);
-                pb.line_to(points[2].x, points[2].y);
-                pb.close();
-                if let Some(path) = pb.finish() {
-                    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
-                }
-            }
-        }
+        } => render_arrow(pixmap, *start, *end, *color, *thickness, *style, ts),
         Annotation::Pencil {
             points,
             color,
             thickness,
-        } => {
-            if points.len() < 2 {
-                return;
-            }
-            let mut pb = PathBuilder::new();
-            pb.move_to(points[0].x, points[0].y);
-            for p in &points[1..] {
-                pb.line_to(p.x, p.y);
-            }
-            if let Some(path) = pb.finish() {
-                let mut paint = Paint::default();
-                paint.set_color((*color).into());
-                paint.anti_alias = true;
-                let stroke = Stroke {
-                    width: *thickness,
-                    ..Stroke::default()
-                };
-                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
-            }
-        }
+        } => render_pencil(pixmap, points, *color, *thickness, ts),
         Annotation::Text {
             position,
             text,
             color,
             font_size,
-        } => {
-            render_text_viewed(pixmap, view, position, text, color, *font_size);
-        }
+        } => render_text_viewed(pixmap, view, position, text, color, *font_size),
         Annotation::Ellipse {
             center,
             radius_x,
@@ -926,28 +873,8 @@ fn render_with(
             thickness,
             style,
         } => {
-            let mut paint = Paint::default();
-            let c: tiny_skia::Color = (*color).into();
-            paint.set_color(c);
-            paint.anti_alias = true;
-
-            let cx = center.x;
-            let cy = center.y;
-            let rx = *radius_x;
-            let ry = *radius_y;
-            let k: f32 = 0.5522848;
-            let kx = rx * k;
-            let ky = ry * k;
-
-            let mut pb = PathBuilder::new();
-            pb.move_to(cx + rx, cy);
-            pb.cubic_to(cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
-            pb.cubic_to(cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
-            pb.cubic_to(cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
-            pb.cubic_to(cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
-            pb.close();
-            if let Some(path) = pb.finish() {
-                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
+            if let Some(path) = ellipse_path(*center, *radius_x, *radius_y) {
+                draw_shape(pixmap, &path, &solid(*color), *thickness, *style, ts);
             }
         }
         Annotation::Line {
@@ -957,144 +884,35 @@ fn render_with(
             thickness,
             style,
         } => {
-            let mut paint = Paint::default();
-            let c: tiny_skia::Color = (*color).into();
-            paint.set_color(c);
-            paint.anti_alias = true;
-
-            let mut pb = PathBuilder::new();
-            pb.move_to(start.x, start.y);
-            pb.line_to(end.x, end.y);
-            if let Some(path) = pb.finish() {
-                let stroke = shape_stroke(*thickness, *style);
-                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
-            }
+            let stroke = shape_stroke(*thickness, *style);
+            draw_line(pixmap, *start, *end, &solid(*color), &stroke, ts);
         }
         Annotation::Highlight {
             top_left,
             size,
             color,
-        } => {
-            let rect = tiny_skia::Rect::from_xywh(top_left.x, top_left.y, size.width, size.height);
-            if let Some(rect) = rect {
-                let mut paint = Paint::default();
-                let c = tiny_skia::Color::from_rgba(color.r, color.g, color.b, 1.0);
-                if let Some(c) = c {
-                    paint.set_color(c);
-                }
-                // Multiply blend like a real highlighter: dark ink stays readable,
-                // light backgrounds take the tint, and overlaps don't wash out.
-                paint.blend_mode = tiny_skia::BlendMode::Multiply;
-                paint.anti_alias = false;
-                pixmap.fill_rect(rect, &paint, ts, None);
-            }
-        }
+        } => render_highlight(pixmap, *top_left, *size, *color, ts),
         Annotation::StepMarker {
             position,
             number,
             color,
             size,
         } => {
-            let radius = size / 2.0;
-
-            // Draw filled circle using bezier approximation
-            let k: f32 = 0.5522848;
-            let kr = radius * k;
-            let mut pb = PathBuilder::new();
-            pb.move_to(position.x + radius, position.y);
-            pb.cubic_to(
-                position.x + radius,
-                position.y + kr,
-                position.x + kr,
-                position.y + radius,
-                position.x,
-                position.y + radius,
-            );
-            pb.cubic_to(
-                position.x - kr,
-                position.y + radius,
-                position.x - radius,
-                position.y + kr,
-                position.x - radius,
-                position.y,
-            );
-            pb.cubic_to(
-                position.x - radius,
-                position.y - kr,
-                position.x - kr,
-                position.y - radius,
-                position.x,
-                position.y - radius,
-            );
-            pb.cubic_to(
-                position.x + kr,
-                position.y - radius,
-                position.x + radius,
-                position.y - kr,
-                position.x + radius,
-                position.y,
-            );
-            pb.close();
-
-            if let Some(path) = pb.finish() {
-                // Fill with annotation color
-                let mut paint = Paint::default();
-                paint.set_color((*color).into());
-                paint.anti_alias = true;
-                pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
-
-                // White border
-                let mut border = Paint::default();
-                border.set_color(tiny_skia::Color::WHITE);
-                border.anti_alias = true;
-                let stroke = Stroke {
-                    width: 2.0,
-                    ..Stroke::default()
-                };
-                pixmap.stroke_path(&path, &border, &stroke, ts, None);
-            }
-
-            // Black text for consistent readability on all circle colors
-            let text_color = Color::new(0.0, 0.0, 0.0, 1.0);
-            let num_str = number.to_string();
-            let fs = size * 0.55;
-
-            // Measure the number with the font's own metrics for precise centering
-            let total_width = measure_text_width(&num_str, fs);
-            let text_height = measure_text_height(fs);
-
-            // Center horizontally and vertically in the circle
-            // render_text_annotation treats position as the TOP of the text
-            let text_x = position.x - total_width * 0.5;
-            let text_y = position.y - text_height * 0.5;
-            render_text_viewed(
-                pixmap,
-                view,
-                &Point::new(text_x, text_y),
-                &num_str,
-                &text_color,
-                fs,
-            );
+            render_step_marker(pixmap, view, *position, &number.to_string(), *color, *size);
         }
         Annotation::Pixelate {
             top_left,
             size,
             block_size,
         } => {
-            let src_pixels = match screenshot_pixels {
-                Some(p) => p,
-                None => return,
+            let (Some(pixels), Some(width)) = (screenshot_pixels, screenshot_width) else {
+                return;
             };
-            let src_width = match screenshot_width {
-                Some(w) => w as usize,
-                None => return,
-            };
-
             // Shrink the region when the origin is clamped to 0 so the pixelated
             // area matches the annotation rect instead of extending right/down.
             let cells = Cells {
-                pixels: src_pixels,
-                width: src_width,
+                pixels,
+                width: width as usize,
                 redacted,
                 bs: (*block_size).max(1) as usize,
                 x: top_left.x.max(0.0) as usize,
@@ -1119,10 +937,7 @@ fn render_with(
             if let Some(path) =
                 rounded_rect_path(top_left.x, top_left.y, size.width, size.height, *radius)
             {
-                let mut paint = Paint::default();
-                paint.set_color((*color).into());
-                paint.anti_alias = true;
-                draw_shape(pixmap, &path, &paint, *thickness, *style, ts);
+                draw_shape(pixmap, &path, &solid(*color), *thickness, *style, ts);
             }
         }
         Annotation::Redact { .. } => {
@@ -1137,124 +952,219 @@ fn render_with(
             // See `render_annotations`.
         }
         Annotation::Measurement { start, end, color } => {
-            let mut paint = Paint::default();
-            paint.set_color((*color).into());
-            paint.anti_alias = true;
-
-            // Solid measurement line (2px, clearly visible)
-            let mut pb = PathBuilder::new();
-            pb.move_to(start.x, start.y);
-            pb.line_to(end.x, end.y);
-            if let Some(path) = pb.finish() {
-                let stroke = Stroke {
-                    width: 2.0,
-                    ..Stroke::default()
-                };
-                pixmap.stroke_path(&path, &paint, &stroke, ts, None);
-            }
-
-            // Perpendicular end caps (crossbars at each endpoint, like a ruler)
-            let dx = end.x - start.x;
-            let dy = end.y - start.y;
-            let len = (dx * dx + dy * dy).sqrt();
-            if len > 0.1 {
-                let px = -dy / len * 7.0;
-                let py = dx / len * 7.0;
-                for pt in [start, end] {
-                    let mut pb = PathBuilder::new();
-                    pb.move_to(pt.x + px, pt.y + py);
-                    pb.line_to(pt.x - px, pt.y - py);
-                    if let Some(path) = pb.finish() {
-                        let stroke = Stroke {
-                            width: 2.0,
-                            ..Stroke::default()
-                        };
-                        pixmap.stroke_path(&path, &paint, &stroke, ts, None);
-                    }
-                }
-            }
-
-            // Endpoint dots (small filled circles for extra visibility)
-            for pt in [start, end] {
-                let r = 3.0;
-                let k: f32 = 0.5522848;
-                let mut pb = PathBuilder::new();
-                pb.move_to(pt.x + r, pt.y);
-                pb.cubic_to(
-                    pt.x + r,
-                    pt.y + r * k,
-                    pt.x + r * k,
-                    pt.y + r,
-                    pt.x,
-                    pt.y + r,
-                );
-                pb.cubic_to(
-                    pt.x - r * k,
-                    pt.y + r,
-                    pt.x - r,
-                    pt.y + r * k,
-                    pt.x - r,
-                    pt.y,
-                );
-                pb.cubic_to(
-                    pt.x - r,
-                    pt.y - r * k,
-                    pt.x - r * k,
-                    pt.y - r,
-                    pt.x,
-                    pt.y - r,
-                );
-                pb.cubic_to(
-                    pt.x + r * k,
-                    pt.y - r,
-                    pt.x + r,
-                    pt.y - r * k,
-                    pt.x + r,
-                    pt.y,
-                );
-                pb.close();
-                if let Some(path) = pb.finish() {
-                    pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
-                }
-            }
-
-            // Distance label at midpoint
-            let dx = end.x - start.x;
-            let dy = end.y - start.y;
-            let distance = (dx * dx + dy * dy).sqrt();
-            let label = format!("{:.0} px", distance);
-            let mid_x = (start.x + end.x) / 2.0;
-            let mid_y = (start.y + end.y) / 2.0;
-
-            // Offset label slightly above the line
-            let label_y = mid_y - 12.0;
-
-            // Background pill for readability
-            let font_size = 12.0;
-            let label_w = label.len() as f32 * font_size * 0.6 + 8.0;
-            let label_h = font_size + 6.0;
-            let pill_x = mid_x - label_w / 2.0;
-            let pill_y = label_y - 2.0;
-
-            // Draw background pill
-            if let Some(pill) = tiny_skia::Rect::from_xywh(pill_x, pill_y, label_w, label_h) {
-                let mut bg = Paint::default();
-                bg.set_color(crate::theme::skia(crate::theme::bg_1(), 0.85));
-                bg.anti_alias = false;
-                pixmap.fill_rect(pill, &bg, ts, None);
-            }
-
-            // Draw text
-            render_text_viewed(
-                pixmap,
-                view,
-                &Point::new(pill_x + 4.0, pill_y + 2.0),
-                &label,
-                &crate::theme::gcolor(crate::theme::text_normal(), 1.0),
-                font_size,
-            );
+            render_measurement(pixmap, view, *start, *end, *color);
         }
     }
+}
+
+/// Smooth-edged paint in one colour.
+fn solid(color: Color) -> Paint<'static> {
+    let mut paint = Paint::default();
+    paint.set_color(color.into());
+    paint.anti_alias = true;
+    paint
+}
+
+/// An ellipse from four Bezier curves.
+fn ellipse_path(center: Point, rx: f32, ry: f32) -> Option<tiny_skia::Path> {
+    let (cx, cy) = (center.x, center.y);
+    let k: f32 = 0.5522848;
+    let kx = rx * k;
+    let ky = ry * k;
+
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx + rx, cy);
+    pb.cubic_to(cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+    pb.cubic_to(cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+    pb.cubic_to(cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+    pb.cubic_to(cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+    pb.close();
+    pb.finish()
+}
+
+fn draw_line(
+    pixmap: &mut Pixmap,
+    start: Point,
+    end: Point,
+    paint: &Paint,
+    stroke: &Stroke,
+    ts: Transform,
+) {
+    let mut pb = PathBuilder::new();
+    pb.move_to(start.x, start.y);
+    pb.line_to(end.x, end.y);
+    if let Some(path) = pb.finish() {
+        pixmap.stroke_path(&path, paint, stroke, ts, None);
+    }
+}
+
+fn render_arrow(
+    pixmap: &mut Pixmap,
+    start: Point,
+    end: Point,
+    color: Color,
+    thickness: f32,
+    style: ShapeStyle,
+    ts: Transform,
+) {
+    let paint = solid(color);
+    let shaft = shape_stroke(thickness, style);
+    draw_line(pixmap, start, end, &paint, &shaft, ts);
+
+    // Arrowhead (filled triangle)
+    if let [a, b, c] = arrowhead_points(start, end, thickness)[..] {
+        let mut pb = PathBuilder::new();
+        pb.move_to(a.x, a.y);
+        pb.line_to(b.x, b.y);
+        pb.line_to(c.x, c.y);
+        pb.close();
+        if let Some(path) = pb.finish() {
+            pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
+        }
+    }
+}
+
+fn render_pencil(
+    pixmap: &mut Pixmap,
+    points: &[Point],
+    color: Color,
+    thickness: f32,
+    ts: Transform,
+) {
+    let [first, rest @ ..] = points else {
+        return;
+    };
+    if rest.is_empty() {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(first.x, first.y);
+    for p in rest {
+        pb.line_to(p.x, p.y);
+    }
+    if let Some(path) = pb.finish() {
+        let stroke = Stroke {
+            width: thickness,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&path, &solid(color), &stroke, ts, None);
+    }
+}
+
+fn render_highlight(pixmap: &mut Pixmap, top_left: Point, size: Size, color: Color, ts: Transform) {
+    let rect = tiny_skia::Rect::from_xywh(top_left.x, top_left.y, size.width, size.height);
+    if let Some(rect) = rect {
+        let mut paint = Paint::default();
+        let c = tiny_skia::Color::from_rgba(color.r, color.g, color.b, 1.0);
+        if let Some(c) = c {
+            paint.set_color(c);
+        }
+        // Multiply blend like a real highlighter: dark ink stays readable,
+        // light backgrounds take the tint, and overlaps don't wash out.
+        paint.blend_mode = tiny_skia::BlendMode::Multiply;
+        paint.anti_alias = false;
+        pixmap.fill_rect(rect, &paint, ts, None);
+    }
+}
+
+fn render_step_marker(
+    pixmap: &mut Pixmap,
+    view: View,
+    position: Point,
+    number: &str,
+    color: Color,
+    size: f32,
+) {
+    let radius = size / 2.0;
+    if let Some(path) = ellipse_path(position, radius, radius) {
+        let ts = view.transform();
+        let fill = tiny_skia::FillRule::Winding;
+        pixmap.fill_path(&path, &solid(color), fill, ts, None);
+
+        // White border
+        let mut border = Paint::default();
+        border.set_color(tiny_skia::Color::WHITE);
+        border.anti_alias = true;
+        let stroke = Stroke {
+            width: 2.0,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&path, &border, &stroke, ts, None);
+    }
+
+    // Black text for consistent readability on all circle colors
+    let text_color = Color::new(0.0, 0.0, 0.0, 1.0);
+    let fs = size * 0.55;
+
+    // Measure the number with the font's own metrics for precise centering
+    let total_width = measure_text_width(number, fs);
+    let text_height = measure_text_height(fs);
+
+    // Center horizontally and vertically in the circle
+    // render_text_annotation treats position as the TOP of the text
+    let at = Point::new(
+        position.x - total_width * 0.5,
+        position.y - text_height * 0.5,
+    );
+    render_text_viewed(pixmap, view, &at, number, &text_color, fs);
+}
+
+/// A line with a crossbar and a dot at each end, like a ruler, and its length.
+fn render_measurement(pixmap: &mut Pixmap, view: View, start: Point, end: Point, color: Color) {
+    let ts = view.transform();
+    let paint = solid(color);
+    // 2px, clearly visible
+    let stroke = Stroke {
+        width: 2.0,
+        ..Stroke::default()
+    };
+    draw_line(pixmap, start, end, &paint, &stroke, ts);
+
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len > 0.1 {
+        let px = -dy / len * 7.0;
+        let py = dx / len * 7.0;
+        for pt in [start, end] {
+            let from = Point::new(pt.x + px, pt.y + py);
+            let to = Point::new(pt.x - px, pt.y - py);
+            draw_line(pixmap, from, to, &paint, &stroke, ts);
+        }
+    }
+    for pt in [start, end] {
+        if let Some(path) = ellipse_path(pt, 3.0, 3.0) {
+            pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, ts, None);
+        }
+    }
+
+    let middle = Point::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0);
+    render_distance_label(pixmap, view, middle, &format!("{:.0} px", len));
+}
+
+/// The length of a measurement, in a pill slightly above the middle of its line.
+fn render_distance_label(pixmap: &mut Pixmap, view: View, middle: Point, label: &str) {
+    let label_y = middle.y - 12.0;
+    let font_size = 12.0;
+    let label_w = label.len() as f32 * font_size * 0.6 + 8.0;
+    let label_h = font_size + 6.0;
+    let pill_x = middle.x - label_w / 2.0;
+    let pill_y = label_y - 2.0;
+
+    if let Some(pill) = tiny_skia::Rect::from_xywh(pill_x, pill_y, label_w, label_h) {
+        let mut bg = Paint::default();
+        bg.set_color(crate::theme::skia(crate::theme::bg_1(), 0.85));
+        bg.anti_alias = false;
+        pixmap.fill_rect(pill, &bg, view.transform(), None);
+    }
+    render_text_viewed(
+        pixmap,
+        view,
+        &Point::new(pill_x + 4.0, pill_y + 2.0),
+        label,
+        &crate::theme::gcolor(crate::theme::text_normal(), 1.0),
+        font_size,
+    );
 }
 
 /// Set every window pixel that shows anything of image pixels `x0..x1` by
