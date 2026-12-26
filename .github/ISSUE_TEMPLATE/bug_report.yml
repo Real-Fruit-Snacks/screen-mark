@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Issues are public. Reproduce the problem with a sample image. Remove personal details from screenshots and logs.
-        For security reports, [request a private contact](https://github.com/Real-Fruit-Snacks/screen-mark/security/policy).
+        For a security concern, follow the [security policy](https://github.com/Real-Fruit-Snacks/screen-mark/security/policy).
   - type: input
     id: version
     attributes:
