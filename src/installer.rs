@@ -235,16 +235,19 @@ pub fn uninstall() -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
-        // Windows may not let PATH be read. Find out before anything is changed.
-        let environment = EnvironmentKey::open()?;
-        let dest_dir = install_dir()?;
-
         // 1. Remove autostart and the notification app id
         let _ = crate::autostart::set_enabled(false);
         crate::notify::unregister_app_id();
 
-        // 2. Remove from PATH
-        remove_from_path(&environment, &dest_dir)?;
+        // 2. Remove from PATH. One that can't be read stays as it is, and the rest still goes.
+        let dest_dir = install_dir()?;
+        let path_left = remove_from_path(&dest_dir).err().map(|e| {
+            eprintln!("[!] {e}");
+            format!(
+                "\n\n{e}. If {} is in it, remove it by hand.",
+                dest_dir.display()
+            )
+        });
 
         // 3. Remove Start Menu shortcut
         let sm_dir = start_menu_dir()?;
@@ -268,9 +271,12 @@ pub fn uninstall() -> Result<(), String> {
         // Try to remove the install dir if empty
         let _ = std::fs::remove_dir(&dest_dir);
 
-        let msg = "Screen Mark has been uninstalled.";
+        let msg = format!(
+            "Screen Mark has been uninstalled.{}",
+            path_left.unwrap_or_default()
+        );
         println!("{msg}");
-        message_box("Screen Mark", msg, false);
+        message_box("Screen Mark", &msg, false);
         Ok(())
     }
 }
@@ -372,8 +378,8 @@ pub fn registry_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The text in a registry value, or `None` when it isn't UTF-16. The NUL at
-/// the end can be missing.
+/// The text in a registry value, or `None` when it isn't UTF-16 or has a NUL
+/// in the middle, where Windows stops reading. The one at the end can be missing.
 #[cfg(target_os = "windows")]
 pub fn registry_text(value: &[u8]) -> Option<String> {
     let wide: Vec<u16> = value
@@ -383,7 +389,8 @@ pub fn registry_text(value: &[u8]) -> Option<String> {
         .map(|unit| u16::from_le_bytes(*unit))
         .collect();
     let text = String::from_utf16(&wide).ok()?;
-    Some(text.trim_end_matches('\0').to_string())
+    let text = text.trim_end_matches('\0');
+    (!text.contains('\0')).then(|| text.to_string())
 }
 
 /// The registry key that holds the user's environment variables, with a PATH
@@ -506,16 +513,21 @@ pub fn add_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Take `dir` out of the PATH kept in `key`. False when there is no PATH.
+/// Take `dir` out of the PATH kept in `key`. False when it isn't there, and
+/// then nothing is written.
 #[cfg(target_os = "windows")]
 pub fn remove_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
-    let Some((kind, current)) = read_path(key)?.filter(|(_, p)| !p.is_empty()) else {
+    let Some((kind, current)) = read_path(key)? else {
         return Ok(false);
     };
     let lower_dir = dir.to_lowercase();
+    let is_dir = |p: &&str| p.trim().to_lowercase() == lower_dir;
+    if !current.split(';').any(|p| is_dir(&p)) {
+        return Ok(false);
+    }
     let left: Vec<&str> = current
         .split(';')
-        .filter(|p| !p.trim().is_empty() && p.trim().to_lowercase() != lower_dir)
+        .filter(|p| !p.trim().is_empty() && !is_dir(p))
         .collect();
     write_path(key, kind, &left.join(";"))?;
     Ok(true)
@@ -531,7 +543,8 @@ fn add_to_path(environment: &EnvironmentKey, dir: &std::path::Path) -> Result<()
 }
 
 #[cfg(target_os = "windows")]
-fn remove_from_path(environment: &EnvironmentKey, dir: &std::path::Path) -> Result<(), String> {
+fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
+    let environment = EnvironmentKey::open()?;
     if remove_path_entry(environment.0, &dir.to_string_lossy())? {
         broadcast_environment_change();
         println!("Removed from user PATH");

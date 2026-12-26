@@ -91,6 +91,8 @@ fn a_path_survives_the_registry() {
     assert_eq!(registry_text(&shifted[1..]).as_deref(), Some("C:\\bin"));
     // Half of a surrogate pair has no place in text.
     assert_eq!(registry_text(&[0x3d, 0xd8, 0, 0]), None);
+    // Windows would not read past the first NUL, so nothing may be added behind it.
+    assert_eq!(registry_text(&registry_bytes("C:\\a\0b")), None);
 }
 
 /// A registry kept in a file in the temp folder. Only this process sees it.
@@ -173,6 +175,11 @@ fn a_folder_goes_into_path_once_and_out_again() {
 
     assert_eq!(remove_path_entry(r.key, &dir.to_uppercase()), Ok(true));
     assert!(r.holds(r"%USERPROFILE%\bin;D:\Tools"));
+
+    // Not there: nothing is written, not even to tidy up.
+    r.set(REG_EXPAND_SZ, &registry_bytes(r"D:\Tools;;E:\bin;"));
+    assert_eq!(remove_path_entry(r.key, dir), Ok(false));
+    assert!(r.holds(r"D:\Tools;;E:\bin;"));
 
     // Windows expands no variables in a PATH of the plain type, and it stays that way.
     let plain = |path| Some((REG_SZ, registry_bytes(path)));
