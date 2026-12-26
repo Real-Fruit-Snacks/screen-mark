@@ -238,6 +238,8 @@ fn deleting_a_capture_takes_its_markup_and_reports_a_failure() {
     fs::create_dir(&png).unwrap();
     let error = history::delete_entry(&png).unwrap_err();
     assert!(error.starts_with("Couldn't delete "), "{error}");
+    // The next test may save under the same name, the time.
+    fs::remove_dir(&png).unwrap();
 }
 
 #[test]
