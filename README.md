@@ -9,14 +9,14 @@ Screenshot capture and annotation for Windows and Linux
   <img src="docs/assets/cover-dark.svg" width="100%" alt="Screen Mark. A stylus points out a striped balloon in a selection over an alpine lake.">
 </picture>
 
-[Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v3.0.2](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v3.0.2) · [What changed](CHANGELOG.md)
+[Try the tools](https://real-fruit-snacks.github.io/screen-mark/#tools) · [Download v3.0.3](https://github.com/Real-Fruit-Snacks/screen-mark/releases/tag/v3.0.3) · [What changed](CHANGELOG.md)
 
 ## Get started
 
 | Platform | Download |
 | --- | --- |
-| Windows 10 and 11, x64 | [MSI installer](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.2/screen-mark-v3.0.2-windows-x64.msi) or [portable ZIP](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.2/screen-mark-v3.0.2-windows-x64.zip) |
-| Linux, x64 · experimental | [tar.gz archive](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.2/screen-mark-v3.0.2-linux-x64.tar.gz) and [dependencies](docs/USAGE.md#offline-and-air-gapped-use) |
+| Windows 10 and 11, x64 | [MSI installer](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.3/screen-mark-v3.0.3-windows-x64.msi) or [portable ZIP](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.3/screen-mark-v3.0.3-windows-x64.zip) |
+| Linux, x64 · experimental | [tar.gz archive](https://github.com/Real-Fruit-Snacks/screen-mark/releases/download/v3.0.3/screen-mark-v3.0.3-linux-x64.tar.gz) and [dependencies](docs/USAGE.md#offline-and-air-gapped-use) |
 
 Start `screen-mark` and press **Ctrl+Shift+S**. Click a window or drag a region.
 Press **A** to draw an arrow, **N** to number a step or **X** to cover private details.
@@ -42,7 +42,7 @@ Captures stay local unless you share them. No account or telemetry.
 To build from source, install Rust 1.88 or later and the [platform dependencies](docs/USAGE.md#building-with-no-internet), then run
 
 ```sh
-cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --tag v3.0.2 --locked
+cargo install --git https://github.com/Real-Fruit-Snacks/screen-mark --tag v3.0.3 --locked
 ```
 
 ## License
