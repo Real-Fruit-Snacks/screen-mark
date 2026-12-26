@@ -19,6 +19,8 @@ pub fn pick_color(initial: &crate::geometry::Color) -> Option<crate::geometry::C
         ..Default::default()
     };
 
+    // SAFETY: `cc` says its own size, and `custom_colors` has the 16 entries the dialog writes.
+    // Both live until it closes.
     unsafe {
         if ChooseColorW(&mut cc).as_bool() {
             let rgb = cc.rgbResult.0;

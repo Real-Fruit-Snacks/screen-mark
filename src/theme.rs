@@ -270,6 +270,8 @@ pub fn apply_window_chrome(window: &winit::window::Window) {
     let text = colorref(text_normal());
     let border_col = colorref(border());
 
+    // SAFETY: `window` is alive, so its handle is too. Each value lives until its call returns and
+    // is as large as the call is told.
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,

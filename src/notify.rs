@@ -83,17 +83,17 @@ mod win {
     }
 
     fn set_string(key: HKEY, name: &str, value: &str) {
-        let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes =
-            unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
+        let value = crate::installer::registry_bytes(value);
         let name = HSTRING::from(name);
-        let _ = unsafe { RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(bytes)) };
+        // SAFETY: `key` is open, and the name and the value live until the call returns.
+        let _ = unsafe { RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(&value)) };
     }
 
     pub fn register() {
         let icon = super::notification_icon();
         let sub = HSTRING::from(key_path());
         let mut key = HKEY::default();
+        // SAFETY: `sub` ends in NUL, and both it and `key` live until the call returns.
         let ok = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
@@ -115,12 +115,14 @@ mod win {
         if let Some(path) = icon {
             set_string(key, "IconUri", &path.to_string_lossy());
         }
+        // SAFETY: opened above, and not used again.
         let _ = unsafe { RegCloseKey(key) };
     }
 
     pub fn is_registered() -> bool {
         let sub = HSTRING::from(key_path());
         let mut key = HKEY::default();
+        // SAFETY: `sub` ends in NUL, and both it and `key` live until the call returns.
         let ok = unsafe {
             RegOpenKeyExW(
                 HKEY_CURRENT_USER,
@@ -131,6 +133,7 @@ mod win {
             )
         };
         if ok.is_ok() {
+            // SAFETY: opened above, and not used again.
             let _ = unsafe { RegCloseKey(key) };
             true
         } else {
@@ -140,6 +143,7 @@ mod win {
 
     pub fn unregister() {
         let sub = HSTRING::from(key_path());
+        // SAFETY: `sub` ends in NUL and lives until the call returns.
         let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(sub.as_ptr())) };
         if let Some(path) = super::icon_path() {
             let _ = std::fs::remove_file(path);

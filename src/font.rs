@@ -363,6 +363,7 @@ fn preferred_cjk() -> Option<Cjk> {
     {
         // LANGID: the low 10 bits are the primary language, the rest the
         // sublanguage (script or region).
+        // SAFETY: takes nothing and returns a number.
         let langid = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
         match (langid & 0x3ff, langid >> 10) {
             (0x11, _) => Some(Cjk::Japanese),

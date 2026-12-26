@@ -195,6 +195,7 @@ pub fn system() -> Option<SystemProxy> {
     let text = |name: PCWSTR| -> Option<String> {
         let mut buf = vec![0u16; 2048];
         let mut size = (buf.len() * 2) as u32;
+        // SAFETY: every name is a literal that ends in NUL, and `size` is the size of `buf` in bytes.
         unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -214,6 +215,7 @@ pub fn system() -> Option<SystemProxy> {
     };
     let mut enabled: u32 = 0;
     let mut size = 4u32;
+    // SAFETY: the names are literals that end in NUL, and `size` is the size of `enabled`.
     let read = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,

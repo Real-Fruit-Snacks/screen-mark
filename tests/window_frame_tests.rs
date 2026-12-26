@@ -38,6 +38,9 @@ struct Windows {
 /// Asks a window to open a popup menu over itself, until `WM_CANCELMODE`.
 const OPEN_MENU: u32 = WM_APP + 1;
 
+/// # Safety
+///
+/// Called by Windows, on the thread that made the window.
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == OPEN_MENU {
         let menu = CreatePopupMenu().expect("a menu");
@@ -67,6 +70,9 @@ fn colour((r, g, b): (u8, u8, u8)) -> HBRUSH {
     unsafe { CreateSolidBrush(COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)) }
 }
 
+/// # Safety
+///
+/// `name` ends in NUL.
 unsafe fn register(name: PCWSTR, fill: (u8, u8, u8)) {
     let class = WNDCLASSW {
         lpfnWndProc: Some(proc),
@@ -78,6 +84,9 @@ unsafe fn register(name: PCWSTR, fill: (u8, u8, u8)) {
     RegisterClassW(&class);
 }
 
+/// # Safety
+///
+/// `class` ends in NUL and is registered.
 unsafe fn make(class: PCWSTR, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, r: RECT) -> HWND {
     CreateWindowExW(
         ex,
@@ -100,6 +109,7 @@ unsafe fn make(class: PCWSTR, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, r: RECT)
 /// told to quit, and return them with the thread's id.
 fn open_windows() -> (Windows, u32, std::thread::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel();
+    // SAFETY: the windows are made, used and destroyed on this thread, and every name is a literal.
     let thread = std::thread::spawn(move || unsafe {
         register(w!("ScreenMarkPictureTarget"), TEAL);
         register(w!("ScreenMarkPictureCover"), MAGENTA);
@@ -177,6 +187,7 @@ fn hwnd(h: isize) -> HWND {
 
 fn frame_bounds(h: isize) -> (i32, i32, i32, i32) {
     let mut r = RECT::default();
+    // SAFETY: `r` lives until the call returns and is as large as the call is told.
     unsafe {
         DwmGetWindowAttribute(
             hwnd(h),
@@ -192,6 +203,7 @@ fn frame_bounds(h: isize) -> (i32, i32, i32, i32) {
 fn client_on_screen(h: isize) -> RECT {
     let mut r = RECT::default();
     let mut at = POINT::default();
+    // SAFETY: `r` and `at` live until the calls return.
     unsafe {
         GetClientRect(hwnd(h), &mut r).unwrap();
         let _ = ClientToScreen(hwnd(h), &mut at);
@@ -221,6 +233,7 @@ fn near(p: &[u8; 4], (r, g, b): (u8, u8, u8)) -> bool {
 #[test]
 #[ignore = "needs a Windows desktop session; run by hand"]
 fn a_covered_window_is_taken_from_its_own_picture_and_refusals_are_named() {
+    // SAFETY: takes a constant.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
@@ -338,6 +351,7 @@ fn a_covered_window_is_taken_from_its_own_picture_and_refusals_are_named() {
     // The picker's list with the target's menu open: the menu is in front
     // of the target, from the same process, with no title bar, so it
     // doesn't make the target count as covered.
+    // SAFETY: posting takes no pointers here.
     unsafe {
         PostMessageW(Some(hwnd(wins.target)), OPEN_MENU, WPARAM(0), LPARAM(0)).unwrap();
     }
@@ -365,6 +379,7 @@ fn a_covered_window_is_taken_from_its_own_picture_and_refusals_are_named() {
     let at = own.iter().position(|w| w.handle == wins.target).unwrap();
     assert!(!window_detect::covered(&own, at));
 
+    // SAFETY: posting takes no pointers here.
     unsafe {
         PostMessageW(Some(hwnd(wins.target)), WM_CANCELMODE, WPARAM(0), LPARAM(0)).unwrap();
         PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap();

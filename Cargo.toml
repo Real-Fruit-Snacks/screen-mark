@@ -50,6 +50,9 @@ flate2 = "1"
 # The version image uses; it adds no package.
 png = "0.18"
 
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
 

@@ -445,6 +445,7 @@ mod win {
             if window.is_invalid() {
                 return Ok(None);
             }
+            // SAFETY: a plain Win32 call; a window that is gone has no ancestor.
             if owned_by_us(unsafe { GetAncestor(window, GA_ROOT) }) {
                 return Err(UiaError::OwnWindow);
             }
@@ -453,14 +454,17 @@ mod win {
             let mut element =
                 unsafe { self.automation.ElementFromPoint(point) }.map_err(|e| failed(&e))?;
             for depth in 0..MAX_PARENTS {
+                // SAFETY: a COM call on a live object of this thread.
                 let pid = unsafe { element.CurrentProcessId() }.map_err(|e| failed(&e))? as u32;
                 if pid == std::process::id() {
                     return Err(UiaError::OwnWindow);
                 }
                 if let Some(pattern) = vertical_scroll_pattern(&element)? {
                     let position = read_position(&pattern)?;
+                    // SAFETY: a COM call on a live object of this thread.
                     let rect =
                         unsafe { element.CurrentBoundingRectangle() }.map_err(|e| failed(&e))?;
+                    // SAFETY: a COM call on a live object of this thread.
                     let control_type = unsafe { element.CurrentControlType() }
                         .map(|t| t.0)
                         .unwrap_or(0);
@@ -489,6 +493,7 @@ mod win {
                         info,
                     }));
                 }
+                // SAFETY: a COM call on a live object of this thread.
                 match unsafe { self.walker.GetParentElement(&element) } {
                     Ok(parent) => element = parent,
                     // The desktop has no parent: nothing up there scrolls.
@@ -555,6 +560,7 @@ mod win {
                 };
             }
         };
+        // SAFETY: a COM call on a live object of this thread.
         let vertical = unsafe { pattern.CurrentVerticallyScrollable() }.map_err(|e| failed(&e))?;
         Ok(vertical.as_bool().then_some(pattern))
     }
@@ -827,9 +833,11 @@ mod win {
             let Ok(children) = (unsafe { element.GetCachedChildren() }) else {
                 continue;
             };
+            // SAFETY: a COM call on a live object of this thread.
             let count = unsafe { children.Length() }.unwrap_or(0);
             // Last child pushed first: the first is read next.
             for i in (0..count).rev() {
+                // SAFETY: as above, and `i` is below the length.
                 if let Ok(child) = unsafe { children.GetElement(i) } {
                     stack.push((child, Some(index)));
                 }
@@ -871,10 +879,12 @@ mod win {
             let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
             String::from_utf16_lossy(&class[..n.min(class.len())])
         };
+        // SAFETY: a plain Win32 call; a window that is gone gives 0.
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
         WindowIdentity {
             process: program_name(pid).unwrap_or_default(),
             class,
-            dpi: unsafe { GetDpiForWindow(hwnd) },
+            dpi,
         }
     }
 

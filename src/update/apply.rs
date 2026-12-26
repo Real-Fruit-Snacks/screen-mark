@@ -138,6 +138,8 @@ fn installed_by_msi(exe: &Path) -> bool {
     if !same {
         return false;
     }
+    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it
+    // is closed once.
     unsafe {
         let mut key = HKEY::default();
         if RegOpenKeyExW(
