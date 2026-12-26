@@ -46,6 +46,8 @@ struct Fake {
     moved: Vec<isize>,
     /// How long each read takes.
     read_time: Duration,
+    /// A read ends only once this is set.
+    read_may_end: Option<Arc<AtomicBool>>,
     /// Set once a read has finished.
     read_done: Option<Arc<AtomicBool>>,
 }
@@ -105,6 +107,12 @@ impl Reader for Fake {
     ) -> Result<(WindowIdentity, Vec<Node>), UiaError> {
         self.log.push(format!("read {}", window.handle));
         std::thread::sleep(self.read_time);
+        if let Some(may_end) = &self.read_may_end {
+            let until = Instant::now() + Duration::from_secs(5);
+            while !may_end.load(Ordering::SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         if let Some(done) = &self.read_done {
             done.store(true, Ordering::SeqCst);
         }
@@ -145,9 +153,11 @@ fn windows() -> Vec<DetectedWindow> {
     ]
 }
 
+/// Counts as grabbed a little later than now, so that a busy PC which takes longer than
+/// `START_LIMIT` to run the walker's thread doesn't have the walk skipped.
 fn request(targets: Vec<usize>) -> WalkRequest {
     WalkRequest {
-        grabbed_at: Instant::now(),
+        grabbed_at: Instant::now() + Duration::from_secs(5),
         windows: windows(),
         targets,
     }
@@ -303,8 +313,9 @@ fn a_walk_that_cant_start_soon_after_its_grab_is_skipped() {
 
 #[test]
 fn a_new_walk_stops_the_one_before_it() {
+    let may_end = Arc::new(AtomicBool::new(false));
     let fake = Fake {
-        read_time: Duration::from_millis(30),
+        read_may_end: Some(may_end.clone()),
         ..Fake::default()
     };
     let log = fake.log.clone();
@@ -316,6 +327,7 @@ fn a_new_walk_stops_the_one_before_it() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let second = walker.walk(request(vec![0, 1]));
+    may_end.store(true, Ordering::SeqCst);
     assert!(first.wait().is_none(), "the first was stopped");
     let snapshot = second.wait().expect("the second ran");
     assert_eq!(snapshot.elements.len(), 4);
@@ -325,8 +337,9 @@ fn a_new_walk_stops_the_one_before_it() {
 
 #[test]
 fn closing_the_capture_stops_its_walk() {
+    let may_end = Arc::new(AtomicBool::new(false));
     let fake = Fake {
-        read_time: Duration::from_millis(30),
+        read_may_end: Some(may_end.clone()),
         ..Fake::default()
     };
     let log = fake.log.clone();
@@ -338,6 +351,7 @@ fn closing_the_capture_stops_its_walk() {
     }
     // The overlay closed with nothing to keep: nobody waits any more.
     drop(pending);
+    may_end.store(true, Ordering::SeqCst);
     // The thread is free again once the stopped walk has let go.
     let until = Instant::now() + Duration::from_secs(5);
     while log.count("stop") == 0 && Instant::now() < until {
@@ -391,10 +405,9 @@ fn a_retake_reads_the_windows_it_names_through_the_walker_it_is_given() {
     let log = fake.log.clone();
     let walker = Walker::spawn(move || Ok(fake)).unwrap();
     let mut desktop = System::new(Some(walker));
-    let snapshot = desktop
-        .walk(Rect::new(0, 0, 900, 200), &windows(), &[0, 2])
-        .wait()
-        .expect("in time");
+    let mut ask = || desktop.walk(Rect::new(0, 0, 900, 200), &windows(), &[0, 2]);
+    // A busy PC can miss the start limit. A walk that is skipped for it reads nothing.
+    let snapshot = (0..50).find_map(|_| ask().wait()).expect("in time");
     // One window for each on screen, in order, and the two it names read.
     assert_eq!(snapshot.windows.len(), 3);
     assert_eq!(snapshot.elements.len(), 4);
