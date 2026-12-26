@@ -215,7 +215,8 @@ fn a_path_that_cant_be_read_is_never_replaced() {
 
     // Nor is something that isn't text.
     let half_a_pair = [&registry_bytes("C:\\")[..6], &[0x3d, 0xd8, 0, 0]].concat();
-    for (kind, value) in [(REG_BINARY, vec![1, 2, 3]), (REG_EXPAND_SZ, half_a_pair)] {
+    let of_another_kind = registry_bytes(r"D:\Tools");
+    for (kind, value) in [(REG_BINARY, of_another_kind), (REG_EXPAND_SZ, half_a_pair)] {
         r.set(kind, &value);
         assert!(add_path_entry(r.key, r"C:\new").is_err());
         assert!(remove_path_entry(r.key, r"C:\new").is_err());

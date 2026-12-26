@@ -441,24 +441,15 @@ fn read_path(key: HKEY) -> Result<Option<(REG_VALUE_TYPE, String)>, String> {
 
     let failed = |e: windows::core::Error| format!("Failed to read PATH: {e}");
     let mut size: u32 = 0;
-    let mut kind = REG_NONE;
-    // SAFETY: the name is a literal that ends in NUL, and both results outlive the call.
-    let asked = unsafe {
-        RegQueryValueExW(
-            key,
-            w!("Path"),
-            None,
-            Some(&mut kind),
-            None,
-            Some(&mut size),
-        )
-    };
+    // SAFETY: the name is a literal that ends in NUL, and the result outlives the call.
+    let asked = unsafe { RegQueryValueExW(key, w!("Path"), None, None, None, Some(&mut size)) };
     if asked == ERROR_FILE_NOT_FOUND {
         return Ok(None);
     }
     asked.ok().map_err(failed)?;
     let mut value = vec![0u8; size as usize];
     // The type comes with the text it belongs to: another program can change both in between.
+    let mut kind = REG_NONE;
     // SAFETY: as above, and `value` has the size Windows is told.
     unsafe {
         RegQueryValueExW(
