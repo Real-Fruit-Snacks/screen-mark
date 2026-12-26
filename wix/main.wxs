@@ -67,11 +67,9 @@
                     </Component>
 
                     <!--
-                      Known trade-off: the Windows Installer Environment table writes the
-                      per-user Path value back as REG_SZ. If the user's Path was
-                      REG_EXPAND_SZ with %VAR% entries, those entries stop expanding.
-                      There is no clean WiX v3 way to append to PATH while preserving the
-                      value type; the self-installer (installer.rs) preserves it correctly.
+                      Windows Installer keeps a Path with %VAR% entries as REG_EXPAND_SZ, so
+                      they go on working. A Path without any becomes REG_SZ.
+                      .github/scripts/test-msi.ps1 checks this in every release build.
                     -->
                     <Component Id='Path' Guid='D2E3F4A5-B6C7-8901-DEFA-345678901234'>
                         <Environment
