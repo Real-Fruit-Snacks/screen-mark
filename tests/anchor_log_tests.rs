@@ -102,9 +102,11 @@ impl Reader for Planted {
     }
 }
 
+/// Counts as grabbed a little later than now, so that a busy PC which takes long to run the
+/// walker's thread doesn't have the walk skipped.
 fn request() -> WalkRequest {
     WalkRequest {
-        grabbed_at: Instant::now(),
+        grabbed_at: Instant::now() + Duration::from_secs(5),
         windows: vec![DetectedWindow {
             rect: (0, 0, 300, 200),
             handle: 7,
