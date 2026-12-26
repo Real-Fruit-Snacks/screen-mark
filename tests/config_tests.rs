@@ -1,5 +1,6 @@
 use screen_mark::config::Config;
 use screen_mark::geometry::Color;
+use screen_mark::keys::KeyId;
 
 #[test]
 fn default_config_has_correct_values() {
@@ -27,6 +28,17 @@ fn parse_color_valid() {
 
     cfg.general.default_color = "red".to_string();
     assert_eq!(cfg.default_color(), Color::red());
+
+    for (name, color) in [
+        ("mauve", Color::mauve()),
+        ("peach", Color::peach()),
+        ("teal", Color::teal()),
+        ("sky", Color::sky()),
+        ("lavender", Color::lavender()),
+    ] {
+        cfg.general.default_color = name.to_string();
+        assert_eq!(cfg.default_color(), color, "{name}");
+    }
 }
 
 #[test]
@@ -265,4 +277,134 @@ fn a_new_scrolling_capture_key_starts_unbound_when_an_older_config_uses_its_keys
     assert_eq!(old.keys.scroll, "");
     assert_eq!(old.hotkey.scroll_cancel, "Ctrl+Alt+Esc");
     assert!(old.key_report().is_ok());
+}
+
+/// Where the tests below keep config.toml: SCREEN_MARK_HOME points at a new
+/// folder, never at the real settings. Hold the guard while using it.
+fn own_home(name: &str) -> (std::sync::MutexGuard<'static, ()>, std::path::PathBuf) {
+    static HOME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = HOME.lock().unwrap_or_else(|e| e.into_inner());
+    let home = std::env::temp_dir().join(format!("sm-config-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::env::set_var("SCREEN_MARK_HOME", &home);
+    (guard, home)
+}
+
+#[test]
+fn the_first_start_writes_the_defaults() {
+    let (_guard, home) = own_home("first");
+    let file = home.join("config.toml");
+    assert_eq!(Config::config_path(), Some(file.clone()));
+    let started = toml::to_string(&Config::load()).unwrap();
+    assert_eq!(started, toml::to_string(&Config::default()).unwrap());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), started);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn saved_settings_come_back_and_replace_the_ones_before() {
+    let (_guard, home) = own_home("save");
+    let mut cfg = Config::load();
+    cfg.general.default_color = "teal".into();
+    cfg.general.save_directory = "D:\\Bilder \"neu\"\\\u{30b9}".into();
+    cfg.set_binding(KeyId::Upload, "Ctrl+Alt+U".into());
+    cfg.set_binding(KeyId::Copy, String::new());
+    cfg.toolbar.pencil = false;
+    cfg.save().unwrap();
+    let back = Config::load();
+    assert_eq!(
+        toml::to_string(&back).unwrap(),
+        toml::to_string(&cfg).unwrap()
+    );
+    assert_eq!(back.general.save_directory, cfg.general.save_directory);
+    assert_eq!(back.binding(KeyId::Copy), "", "unbound stays unbound");
+    // Only config.toml is left: no half-written copy beside it.
+    let files: Vec<_> = std::fs::read_dir(&home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(files, ["config.toml"]);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_file_that_cant_be_read_is_left_as_it_is() {
+    let (_guard, home) = own_home("unreadable");
+    std::fs::create_dir_all(&home).unwrap();
+    let file = home.join("config.toml");
+    // UTF-16, as some editors save it.
+    let bytes = b"\xff\xfe[\0g\0e\0n\0e\0r\0a\0l\0]\0";
+    std::fs::write(&file, bytes).unwrap();
+    assert_eq!(
+        toml::to_string(&Config::load()).unwrap(),
+        toml::to_string(&Config::default()).unwrap()
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn settings_that_cant_be_saved_say_so() {
+    let (_guard, home) = own_home("blocked");
+    // A file where the folder should be.
+    std::fs::write(&home, "in the way").unwrap();
+    let error = Config::default().save().unwrap_err();
+    assert!(error.contains("config directory"), "{error}");
+    assert_eq!(std::fs::read_to_string(&home).unwrap(), "in the way");
+    std::fs::remove_file(&home).unwrap();
+
+    // The settings before stay when the new ones can't take their place.
+    std::fs::create_dir_all(home.join("config.toml")).unwrap();
+    let error = Config::default().save().unwrap_err();
+    assert!(error.contains("rename"), "{error}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn text_that_isnt_settings_is_an_error() {
+    for bad in [
+        "general",
+        "[general",
+        "[general]\ndefault_thickness = \"thick\"",
+        "[general]\ntheme = \"dark\"\ntheme = \"light\"",
+        "[toolbar]\narrow = 1",
+        "keys = 3",
+    ] {
+        assert!(Config::parse(bad).is_err(), "{bad}");
+    }
+    // What a later version adds is no error.
+    let cfg = Config::parse("[later]\nx = 1\n[general]\ntheme = \"light\"\ny = 2").unwrap();
+    assert_eq!(cfg.general.theme, "light");
+}
+
+#[test]
+fn every_binding_is_kept_under_its_own_name() {
+    let ids = KeyId::all();
+    let mut cfg = Config::default();
+    for (n, id) in ids.iter().enumerate() {
+        cfg.set_binding(*id, format!("key {n}"));
+    }
+    let back: Config = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+    for (n, id) in ids.iter().enumerate() {
+        assert_eq!(back.binding(*id), format!("key {n}"), "{id:?}");
+    }
+    cfg.reset_bindings();
+    for id in ids {
+        assert_eq!(cfg.binding(id), id.default_binding(), "{id:?}");
+    }
+}
+
+#[test]
+fn switching_a_tool_off_hides_that_tool_only() {
+    let tools = Config::default().toolbar.entries().len();
+    for i in 0..tools {
+        let mut toolbar = Config::default().toolbar;
+        toolbar.toggle_by_index(i);
+        for (n, (_, label, on)) in toolbar.entries().into_iter().enumerate() {
+            assert_eq!(on, n != i, "{label} after switching {i}");
+        }
+        assert!(!toolbar.visible_button_indices().contains(&i));
+        toolbar.toggle_by_index(i);
+        assert!(toolbar.visible_button_indices().contains(&i));
+    }
 }

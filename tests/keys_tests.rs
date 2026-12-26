@@ -3,10 +3,12 @@
 
 use global_hotkey::hotkey::{Code, Modifiers};
 use screen_mark::keys::{
-    caution, check, key_from_winit, typed_char, validate, Binding, Key, KeyId, KeyMap, Mods, Named,
-    Scope,
+    caution, check, key_from_winit, mods_from_winit, typed_char, validate, Binding, Key, KeyId,
+    KeyMap, Mods, Named, Scope,
 };
-use winit::keyboard::{Key as WKey, KeyCode, NamedKey, NativeKeyCode, PhysicalKey, SmolStr};
+use winit::keyboard::{
+    Key as WKey, KeyCode, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr,
+};
 
 fn b(s: &str) -> Binding {
     Binding::parse(s).unwrap().unwrap()
@@ -91,6 +93,37 @@ fn converts_to_global_hotkey_codes() {
     assert_eq!(b("Super+Alt+7").to_hotkey().key, Code::Digit7);
     assert_eq!(b("Ctrl+Alt+Num5").to_hotkey().key, Code::Numpad5);
     assert_eq!(b("F13").to_hotkey().key, Code::F13);
+    for c in 'a'..='z' {
+        let name = format!("Key{}", c.to_ascii_uppercase());
+        assert_eq!(
+            format!("{:?}", b(&format!("Ctrl+{c}")).to_hotkey().key),
+            name
+        );
+    }
+    for c in '0'..='9' {
+        let name = format!("Digit{c}");
+        assert_eq!(
+            format!("{:?}", b(&format!("Ctrl+{c}")).to_hotkey().key),
+            name
+        );
+    }
+}
+
+#[test]
+fn modifiers_held_are_read_one_by_one() {
+    for bits in 0..16 {
+        let on = |n: u8| bits & (1 << n) != 0;
+        let mut held = ModifiersState::empty();
+        held.set(ModifiersState::CONTROL, on(0));
+        held.set(ModifiersState::SHIFT, on(1));
+        held.set(ModifiersState::ALT, on(2));
+        held.set(ModifiersState::SUPER, on(3));
+        let mods = mods_from_winit(held);
+        assert_eq!(
+            [mods.ctrl(), mods.shift(), mods.alt(), mods.super_key()],
+            [on(0), on(1), on(2), on(3)]
+        );
+    }
 }
 
 // ───────────── rules ─────────────
@@ -313,6 +346,23 @@ fn digits_and_punctuation_go_by_position() {
         key_from_winit(&ch("5"), &code(KeyCode::Numpad5)),
         Some(Key::Named(Named::Num5))
     );
+}
+
+/// A remapped key can come without a position, only with its name.
+#[test]
+fn a_named_key_is_the_same_by_name_and_by_position() {
+    macro_rules! same {
+        ($($key:ident)*) => {$(
+            let name = WKey::Named(NamedKey::$key);
+            let nowhere = PhysicalKey::Unidentified(NativeKeyCode::Unidentified);
+            let found = key_from_winit(&name, &nowhere);
+            assert!(found.is_some(), stringify!($key));
+            assert_eq!(found, key_from_winit(&name, &code(KeyCode::$key)), stringify!($key));
+        )*};
+    }
+    same!(F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F21 F22 F23 F24);
+    same!(PrintScreen Pause ScrollLock Insert Delete Home End PageUp PageDown);
+    same!(ArrowUp ArrowDown ArrowLeft ArrowRight Space Tab Enter Escape Backspace);
 }
 
 #[test]

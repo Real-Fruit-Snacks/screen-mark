@@ -533,3 +533,39 @@ fn prune_history(dir: &std::path::Path) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::migrate_one;
+    use std::fs;
+
+    #[test]
+    fn captures_move_over_from_an_older_version_and_nothing_else_does() {
+        let root = std::env::temp_dir().join(format!("sm-history-move-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (old, new) = (root.join("old"), root.join("new"));
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(old.join("1.png"), "one").unwrap();
+        fs::write(old.join("2.png"), "two").unwrap();
+        fs::write(old.join("notes.txt"), "mine").unwrap();
+        fs::write(new.join("3.png"), "three").unwrap();
+
+        migrate_one(&old, &new);
+        for (name, text) in [("1.png", "one"), ("2.png", "two"), ("3.png", "three")] {
+            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), text);
+        }
+        // Someone else's file stays, and so does its folder.
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&new).unwrap().count(), 3);
+
+        // Once empty, the old folder goes; doing it again does no harm.
+        fs::remove_file(old.join("notes.txt")).unwrap();
+        migrate_one(&old, &new);
+        assert!(!old.exists());
+        migrate_one(&old, &new);
+        migrate_one(&new, &new);
+        assert_eq!(fs::read_dir(&new).unwrap().count(), 3);
+        let _ = fs::remove_dir_all(&root);
+    }
+}
