@@ -1,13 +1,18 @@
 //! Telling Windows that PATH changed, against a window made for the test.
 //! It is message-only: never on screen, and not reached by a broadcast.
+//! PATH itself is changed in a registry file of the test's own, never in the
+//! user's registry.
 
 #![cfg(target_os = "windows")]
 
 use std::sync::Mutex;
 
-use screen_mark::installer::{announce_environment_change, registry_bytes, registry_text};
-use windows::core::{w, PCWSTR};
+use screen_mark::installer::{
+    add_path_entry, announce_environment_change, registry_bytes, registry_text, remove_path_entry,
+};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Registry::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, HWND_MESSAGE, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_SETTINGCHANGE, WNDCLASSW,
@@ -82,4 +87,112 @@ fn a_path_survives_the_registry() {
     // The buffer can start at any address.
     let shifted = [&[0u8][..], &registry_bytes("C:\\bin")].concat();
     assert_eq!(registry_text(&shifted[1..]), "C:\\bin");
+}
+
+/// A registry kept in a file in the temp folder. Only this process sees it.
+struct OwnRegistry {
+    key: HKEY,
+    folder: std::path::PathBuf,
+}
+
+impl OwnRegistry {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sm-path-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = HSTRING::from(folder.join("registry").as_os_str());
+        let mut key = HKEY::default();
+        // SAFETY: the name ends in NUL, and both live until the call returns.
+        unsafe { RegLoadAppKeyW(&file, &mut key, KEY_ALL_ACCESS.0, 0, None) }
+            .ok()
+            .unwrap();
+        Self { key, folder }
+    }
+
+    fn set(&self, kind: REG_VALUE_TYPE, value: &[u8]) {
+        // SAFETY: the key is open, and the value is copied before the call returns.
+        unsafe { RegSetValueExW(self.key, w!("Path"), None, kind, Some(value)) }
+            .ok()
+            .unwrap();
+    }
+
+    /// What PATH holds, and as what.
+    fn get(&self) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
+        let (mut kind, mut value, mut size) = (REG_NONE, vec![0u8; 4096], 4096u32);
+        // SAFETY: the key is open, and `value` has the size Windows is told.
+        let read = unsafe {
+            RegQueryValueExW(
+                self.key,
+                w!("Path"),
+                None,
+                Some(&mut kind),
+                Some(value.as_mut_ptr()),
+                Some(&mut size),
+            )
+        };
+        value.truncate(size as usize);
+        read.is_ok().then_some((kind, value))
+    }
+
+    fn holds(&self, path: &str) -> bool {
+        self.get() == Some((REG_EXPAND_SZ, registry_bytes(path)))
+    }
+}
+
+impl Drop for OwnRegistry {
+    fn drop(&mut self) {
+        // SAFETY: opened by `new`, and closed only here.
+        let _ = unsafe { RegCloseKey(self.key) };
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[test]
+fn a_folder_goes_into_path_once_and_out_again() {
+    let r = OwnRegistry::new("entry");
+    let dir = r"C:\Users\J\Programs\screen-mark";
+    // No PATH yet.
+    assert_eq!(remove_path_entry(r.key, dir), Ok(false));
+    assert_eq!(r.get(), None);
+    assert_eq!(add_path_entry(r.key, dir), Ok(true));
+    assert!(r.holds(dir));
+
+    r.set(
+        REG_EXPAND_SZ,
+        &registry_bytes(r"%USERPROFILE%\bin;D:\Tools;"),
+    );
+    assert_eq!(add_path_entry(r.key, dir), Ok(true));
+    let both = format!(r"%USERPROFILE%\bin;D:\Tools;{dir}");
+    assert!(r.holds(&both));
+    assert_eq!(add_path_entry(r.key, &dir.to_uppercase()), Ok(false));
+    assert!(r.holds(&both));
+
+    assert_eq!(remove_path_entry(r.key, &dir.to_uppercase()), Ok(true));
+    assert!(r.holds(r"%USERPROFILE%\bin;D:\Tools"));
+}
+
+#[test]
+fn a_path_that_cant_be_read_is_never_replaced() {
+    let r = OwnRegistry::new("unreadable");
+    let before = registry_bytes(r"%USERPROFILE%\bin;D:\Tools");
+    r.set(REG_EXPAND_SZ, &before);
+    // The same key, opened by someone who may write its values but not read them.
+    let mut write_only = HKEY::default();
+    // SAFETY: the key is open, and the result outlives the call.
+    unsafe { RegOpenKeyExW(r.key, PCWSTR::null(), None, KEY_SET_VALUE, &mut write_only) }
+        .ok()
+        .unwrap();
+    let added = add_path_entry(write_only, r"C:\new");
+    let removed = remove_path_entry(write_only, r"D:\Tools");
+    // SAFETY: opened above, and not used again.
+    let _ = unsafe { RegCloseKey(write_only) };
+    assert!(added.unwrap_err().starts_with("Failed to read PATH"));
+    assert!(removed.unwrap_err().starts_with("Failed to read PATH"));
+    assert_eq!(r.get(), Some((REG_EXPAND_SZ, before)));
+
+    // Nor is something that isn't text.
+    r.set(REG_BINARY, &[1, 2, 3]);
+    assert!(add_path_entry(r.key, r"C:\new").is_err());
+    assert!(remove_path_entry(r.key, r"C:\new").is_err());
+    assert_eq!(r.get(), Some((REG_BINARY, vec![1, 2, 3])));
 }

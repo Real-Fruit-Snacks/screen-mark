@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+#[cfg(target_os = "windows")]
+use windows::Win32::System::Registry::HKEY;
+
 /// Show a Windows message box (no-op on other platforms).
 #[cfg(target_os = "windows")]
 fn message_box(title: &str, msg: &str, error: bool) {
@@ -377,151 +380,154 @@ pub fn registry_text(value: &[u8]) -> String {
         .to_string()
 }
 
+/// The registry key that holds the user's environment variables.
 #[cfg(target_os = "windows")]
-fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
-    use windows::core::*;
-    use windows::Win32::System::Registry::*;
+struct EnvironmentKey(HKEY);
 
-    let dir_str = dir.to_string_lossy();
+#[cfg(target_os = "windows")]
+impl EnvironmentKey {
+    fn open() -> Result<Self, String> {
+        use windows::core::w;
+        use windows::Win32::System::Registry::*;
 
-    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it is
-    // closed on every path. `buf` has the size Windows is told, and the new value outlives the
-    // call that copies it.
-    unsafe {
         let mut key = HKEY::default();
-        let path = w!("Environment");
-        RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            path,
-            None,
-            KEY_READ | KEY_WRITE,
-            &mut key,
-        )
+        // SAFETY: the name is a literal that ends in NUL, and `key` outlives the call.
+        unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                w!("Environment"),
+                None,
+                KEY_READ | KEY_WRITE,
+                &mut key,
+            )
+        }
         .ok()
         .map_err(|e| format!("Failed to open Environment key: {e}"))?;
-
-        // Read current PATH
-        let mut buf_size: u32 = 0;
-        let name = w!("Path");
-        let _ = RegQueryValueExW(key, name, None, None, None, Some(&mut buf_size));
-
-        let current_path = if buf_size > 0 {
-            let mut buf = vec![0u8; buf_size as usize];
-            if let Err(e) = RegQueryValueExW(
-                key,
-                name,
-                None,
-                None,
-                Some(buf.as_mut_ptr()),
-                Some(&mut buf_size),
-            )
-            .ok()
-            {
-                let _ = RegCloseKey(key);
-                return Err(format!("Failed to read PATH: {e}"));
-            }
-            registry_text(&buf)
-        } else {
-            String::new()
-        };
-
-        // Check if already in PATH
-        let lower_dir = dir_str.to_lowercase();
-        if current_path
-            .split(';')
-            .any(|p| p.trim().to_lowercase() == lower_dir)
-        {
-            let _ = RegCloseKey(key);
-            return Ok(());
-        }
-
-        // Append
-        let new_path = if current_path.is_empty() {
-            dir_str.to_string()
-        } else {
-            format!("{};{}", current_path.trim_end_matches(';'), dir_str)
-        };
-
-        let value = registry_bytes(&new_path);
-        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(&value)).ok() {
-            let _ = RegCloseKey(key);
-            return Err(format!("Failed to update PATH: {e}"));
-        }
-
-        let _ = RegCloseKey(key);
+        Ok(Self(key))
     }
-    broadcast_environment_change();
+}
 
-    println!("Added to user PATH");
+#[cfg(target_os = "windows")]
+impl Drop for EnvironmentKey {
+    fn drop(&mut self) {
+        // SAFETY: opened by `open`, and closed only here.
+        let _ = unsafe { windows::Win32::System::Registry::RegCloseKey(self.0) };
+    }
+}
+
+/// The PATH kept in `key`, or `None` when there is none yet. Any other
+/// reason for not getting it is an error: taken for an empty PATH, it would
+/// be replaced by one that holds nothing but Screen Mark.
+#[cfg(target_os = "windows")]
+fn read_path(key: HKEY) -> Result<Option<String>, String> {
+    use windows::core::w;
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::*;
+
+    let failed = |e: windows::core::Error| format!("Failed to read PATH: {e}");
+    let mut size: u32 = 0;
+    let mut kind = REG_NONE;
+    // SAFETY: the name is a literal that ends in NUL, and both results outlive the call.
+    let asked = unsafe {
+        RegQueryValueExW(
+            key,
+            w!("Path"),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut size),
+        )
+    };
+    if asked == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    asked.ok().map_err(failed)?;
+    if kind != REG_SZ && kind != REG_EXPAND_SZ {
+        return Err("Failed to read PATH: it is not text".into());
+    }
+    let mut value = vec![0u8; size as usize];
+    // SAFETY: as above, and `value` has the size Windows is told.
+    unsafe {
+        RegQueryValueExW(
+            key,
+            w!("Path"),
+            None,
+            None,
+            Some(value.as_mut_ptr()),
+            Some(&mut size),
+        )
+    }
+    .ok()
+    .map_err(failed)?;
+    value.truncate(size as usize);
+    Ok(Some(registry_text(&value)))
+}
+
+#[cfg(target_os = "windows")]
+fn write_path(key: HKEY, path: &str) -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegSetValueExW, REG_EXPAND_SZ};
+
+    let value = registry_bytes(path);
+    // SAFETY: the name is a literal that ends in NUL, and `value` outlives the call that copies it.
+    unsafe { RegSetValueExW(key, w!("Path"), None, REG_EXPAND_SZ, Some(&value)) }
+        .ok()
+        .map_err(|e| format!("Failed to update PATH: {e}"))
+}
+
+/// Put `dir` at the end of the PATH kept in `key`. False when it is there
+/// already.
+#[cfg(target_os = "windows")]
+pub fn add_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
+    let current = read_path(key)?.unwrap_or_default();
+    let lower_dir = dir.to_lowercase();
+    if current
+        .split(';')
+        .any(|p| p.trim().to_lowercase() == lower_dir)
+    {
+        return Ok(false);
+    }
+    let new_path = if current.is_empty() {
+        dir.to_string()
+    } else {
+        format!("{};{}", current.trim_end_matches(';'), dir)
+    };
+    write_path(key, &new_path)?;
+    Ok(true)
+}
+
+/// Take `dir` out of the PATH kept in `key`. False when there is no PATH.
+#[cfg(target_os = "windows")]
+pub fn remove_path_entry(key: HKEY, dir: &str) -> Result<bool, String> {
+    let Some(current) = read_path(key)?.filter(|p| !p.is_empty()) else {
+        return Ok(false);
+    };
+    let lower_dir = dir.to_lowercase();
+    let left: Vec<&str> = current
+        .split(';')
+        .filter(|p| !p.trim().is_empty() && p.trim().to_lowercase() != lower_dir)
+        .collect();
+    write_path(key, &left.join(";"))?;
+    Ok(true)
+}
+
+#[cfg(target_os = "windows")]
+fn add_to_path(dir: &std::path::Path) -> Result<(), String> {
+    let key = EnvironmentKey::open()?;
+    if add_path_entry(key.0, &dir.to_string_lossy())? {
+        broadcast_environment_change();
+        println!("Added to user PATH");
+    }
     Ok(())
 }
 
 #[cfg(target_os = "windows")]
 fn remove_from_path(dir: &std::path::Path) -> Result<(), String> {
-    use windows::core::*;
-    use windows::Win32::System::Registry::*;
-
-    let dir_str = dir.to_string_lossy().to_lowercase();
-
-    // SAFETY: the names are literals that end in NUL, `key` is used only once it is open, and it is
-    // closed on every path. `buf` has the size Windows is told, and the new value outlives the
-    // call that copies it.
-    unsafe {
-        let mut key = HKEY::default();
-        let path = w!("Environment");
-        RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            path,
-            None,
-            KEY_READ | KEY_WRITE,
-            &mut key,
-        )
-        .ok()
-        .map_err(|e| format!("Failed to open Environment key: {e}"))?;
-
-        let mut buf_size: u32 = 0;
-        let name = w!("Path");
-        let _ = RegQueryValueExW(key, name, None, None, None, Some(&mut buf_size));
-
-        if buf_size == 0 {
-            let _ = RegCloseKey(key);
-            return Ok(());
-        }
-
-        let mut buf = vec![0u8; buf_size as usize];
-        if let Err(e) = RegQueryValueExW(
-            key,
-            name,
-            None,
-            None,
-            Some(buf.as_mut_ptr()),
-            Some(&mut buf_size),
-        )
-        .ok()
-        {
-            let _ = RegCloseKey(key);
-            return Err(format!("Failed to read PATH: {e}"));
-        }
-
-        let current = registry_text(&buf);
-
-        let new_path: Vec<&str> = current
-            .split(';')
-            .filter(|p| !p.trim().is_empty() && p.trim().to_lowercase() != dir_str)
-            .collect();
-        let new_path = new_path.join(";");
-
-        let value = registry_bytes(&new_path);
-        if let Err(e) = RegSetValueExW(key, name, None, REG_EXPAND_SZ, Some(&value)).ok() {
-            let _ = RegCloseKey(key);
-            return Err(format!("Failed to update PATH: {e}"));
-        }
-
-        let _ = RegCloseKey(key);
+    let key = EnvironmentKey::open()?;
+    if remove_path_entry(key.0, &dir.to_string_lossy())? {
+        broadcast_environment_change();
+        println!("Removed from user PATH");
     }
-    broadcast_environment_change();
-
-    println!("Removed from user PATH");
     Ok(())
 }
 
