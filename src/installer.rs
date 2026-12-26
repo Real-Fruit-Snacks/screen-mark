@@ -244,7 +244,7 @@ pub fn uninstall() -> Result<(), String> {
         let path_left = remove_from_path(&dest_dir).err().map(|e| {
             eprintln!("[!] {e}");
             format!(
-                "\n\n{e}. If {} is in it, remove it by hand.",
+                "\n\n{e}. If {} is in your PATH, remove it by hand.",
                 dest_dir.display()
             )
         });
@@ -382,12 +382,11 @@ pub fn registry_bytes(text: &str) -> Vec<u8> {
 /// in the middle, where Windows stops reading. The one at the end can be missing.
 #[cfg(target_os = "windows")]
 pub fn registry_text(value: &[u8]) -> Option<String> {
-    let wide: Vec<u16> = value
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|unit| u16::from_le_bytes(*unit))
-        .collect();
+    let (units, half) = value.as_chunks::<2>();
+    if !half.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
     let text = String::from_utf16(&wide).ok()?;
     let text = text.trim_end_matches('\0');
     (!text.contains('\0')).then(|| text.to_string())
@@ -458,23 +457,24 @@ fn read_path(key: HKEY) -> Result<Option<(REG_VALUE_TYPE, String)>, String> {
         return Ok(None);
     }
     asked.ok().map_err(failed)?;
-    if kind != REG_SZ && kind != REG_EXPAND_SZ {
-        return Err("Failed to read PATH: it is not text".into());
-    }
     let mut value = vec![0u8; size as usize];
+    // The type comes with the text it belongs to: another program can change both in between.
     // SAFETY: as above, and `value` has the size Windows is told.
     unsafe {
         RegQueryValueExW(
             key,
             w!("Path"),
             None,
-            None,
+            Some(&mut kind),
             Some(value.as_mut_ptr()),
             Some(&mut size),
         )
     }
     .ok()
     .map_err(failed)?;
+    if kind != REG_SZ && kind != REG_EXPAND_SZ {
+        return Err("Failed to read PATH: it is not text".into());
+    }
     value.truncate(size as usize);
     let text = registry_text(&value).ok_or("Failed to read PATH: it is not text")?;
     Ok(Some((kind, text)))

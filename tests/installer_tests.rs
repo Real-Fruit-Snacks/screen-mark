@@ -93,6 +93,10 @@ fn a_path_survives_the_registry() {
     assert_eq!(registry_text(&[0x3d, 0xd8, 0, 0]), None);
     // Windows would not read past the first NUL, so nothing may be added behind it.
     assert_eq!(registry_text(&registry_bytes("C:\\a\0b")), None);
+    // A byte too many or too few would shift or lose a character.
+    let whole = registry_bytes("C:\\bin");
+    assert_eq!(registry_text(&whole[..whole.len() - 1]), None);
+    assert_eq!(registry_text(b"X"), None);
 }
 
 /// A registry kept in a file in the temp folder. Only this process sees it.
