@@ -78,15 +78,19 @@ fn a_path_survives_the_registry() {
     ] {
         let value = registry_bytes(path);
         assert_eq!(value.len(), (path.encode_utf16().count() + 1) * 2);
-        assert_eq!(registry_text(&value), path);
+        assert_eq!(registry_text(&value).as_deref(), Some(path));
         // Some programs leave out the NUL, and some write more than one.
-        assert_eq!(registry_text(&value[..value.len() - 2]), path);
-        assert_eq!(registry_text(&[&value[..], &[0, 0]].concat()), path);
+        let without = registry_text(&value[..value.len() - 2]);
+        assert_eq!(without.as_deref(), Some(path));
+        let twice = registry_text(&[&value[..], &[0, 0]].concat());
+        assert_eq!(twice.as_deref(), Some(path));
     }
     assert_eq!(registry_bytes("a;"), [b'a', 0, b';', 0, 0, 0]);
     // The buffer can start at any address.
     let shifted = [&[0u8][..], &registry_bytes("C:\\bin")].concat();
-    assert_eq!(registry_text(&shifted[1..]), "C:\\bin");
+    assert_eq!(registry_text(&shifted[1..]).as_deref(), Some("C:\\bin"));
+    // Half of a surrogate pair has no place in text.
+    assert_eq!(registry_text(&[0x3d, 0xd8, 0, 0]), None);
 }
 
 /// A registry kept in a file in the temp folder. Only this process sees it.
@@ -169,6 +173,14 @@ fn a_folder_goes_into_path_once_and_out_again() {
 
     assert_eq!(remove_path_entry(r.key, &dir.to_uppercase()), Ok(true));
     assert!(r.holds(r"%USERPROFILE%\bin;D:\Tools"));
+
+    // Windows expands no variables in a PATH of the plain type, and it stays that way.
+    let plain = |path| Some((REG_SZ, registry_bytes(path)));
+    r.set(REG_SZ, &registry_bytes(r"D:\100%\bin"));
+    assert_eq!(add_path_entry(r.key, r"C:\new"), Ok(true));
+    assert_eq!(r.get(), plain(r"D:\100%\bin;C:\new"));
+    assert_eq!(remove_path_entry(r.key, r"C:\new"), Ok(true));
+    assert_eq!(r.get(), plain(r"D:\100%\bin"));
 }
 
 #[test]
@@ -191,8 +203,11 @@ fn a_path_that_cant_be_read_is_never_replaced() {
     assert_eq!(r.get(), Some((REG_EXPAND_SZ, before)));
 
     // Nor is something that isn't text.
-    r.set(REG_BINARY, &[1, 2, 3]);
-    assert!(add_path_entry(r.key, r"C:\new").is_err());
-    assert!(remove_path_entry(r.key, r"C:\new").is_err());
-    assert_eq!(r.get(), Some((REG_BINARY, vec![1, 2, 3])));
+    let half_a_pair = [&registry_bytes("C:\\")[..6], &[0x3d, 0xd8, 0, 0]].concat();
+    for (kind, value) in [(REG_BINARY, vec![1, 2, 3]), (REG_EXPAND_SZ, half_a_pair)] {
+        r.set(kind, &value);
+        assert!(add_path_entry(r.key, r"C:\new").is_err());
+        assert!(remove_path_entry(r.key, r"C:\new").is_err());
+        assert_eq!(r.get(), Some((kind, value)));
+    }
 }
