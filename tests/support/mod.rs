@@ -74,7 +74,13 @@ fn with_mode(mode: &str, tag: &str) -> PathBuf {
     let dir = scratch().join("programs").join(tag);
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join(format!("tesseract{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(fake_tesseract(), &exe).unwrap();
+    // A link where the file system has them. Linux won't start a file that is
+    // open for writing, and a program that another test starts at this moment
+    // would hold a fresh copy open.
+    let _ = std::fs::remove_file(&exe);
+    if std::fs::hard_link(fake_tesseract(), &exe).is_err() {
+        std::fs::copy(fake_tesseract(), &exe).unwrap();
+    }
     std::fs::write(dir.join("mode.txt"), mode).unwrap();
     exe
 }
