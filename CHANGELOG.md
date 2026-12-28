@@ -2,7 +2,7 @@
 
 Changes to Screen Mark for Windows and Linux.
 
-## [Unreleased]
+## [3.0.5] - 2026-12-28
 
 - Installing a newer MSI yourself keeps *Start on login*. Until now it switched it off.
 - *Start on login* can be switched on when no other app starts with Windows. After an MSI install it could fail with "Couldn't change auto-start".
