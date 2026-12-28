@@ -39,14 +39,18 @@ try {
         if ($installed.Kind -notin $kinds -or $removed.Kind -notin $kinds) { $failed = $true; '::error::The Path has changed its kind, so it stops working.' }
     }
 
-    # What "Start on login" in the tray menu writes, set before an install, an update and a removal
+    # What "Start on login" in the tray menu writes, here and in a copy unpacked from the ZIP.
+    # Each step: the action, the file, the entry before it and the one that has to be there after it.
     $login = "`"${own}screen-mark.exe`""
-    foreach ($step in @('/i', $Msi, $login), @('/i', $Newer, $login), @('/x', $Newer, $null)) {
-        [Microsoft.Win32.Registry]::SetValue($startup, 'screen-mark', $login)
+    $other = '"C:\portable\screen-mark.exe"'
+    foreach ($step in @('/i', $Msi, $login, $login), @('/i', $Newer, $login, $login), @('/x', $Newer, $login, $null),
+                      @('/i', $Msi, $null, $null), @('/x', $Msi, $other, $other)) {
+        if ($step[2]) { [Microsoft.Win32.Registry]::SetValue($startup, 'screen-mark', $step[2]) }
+        else { Remove-ItemProperty "Registry::$startup" -Name screen-mark -ErrorAction Ignore }
         Invoke-Installer $step[0] $step[1]
         $now = [Microsoft.Win32.Registry]::GetValue($startup, 'screen-mark', $null)
-        "Start on login after $($step[0]) $(Split-Path $step[1] -Leaf): $(if ($now) { $now } else { 'off' })"
-        if ($now -ne $step[2]) { $failed = $true; "::error::Expected $(if ($step[2]) { $step[2] } else { 'no entry' })." }
+        "Start on login, $($step[0]) $(Split-Path $step[1] -Leaf): $($step[2] ?? 'off') -> $($now ?? 'off')"
+        if ($now -ne $step[3]) { $failed = $true; "::error::Expected $($step[3] ?? 'no entry')." }
     }
     if (Test-Path "${own}screen-mark.exe") { $failed = $true; '::error::The program is still there.' }
 } finally {

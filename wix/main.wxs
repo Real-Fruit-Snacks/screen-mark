@@ -119,10 +119,13 @@
 
         <!--
           Start on login is a value the program itself writes. It goes when the program is
-          removed, and stays when a newer version replaces this one. RemoveRegistryValue can't
-          do that: it acts when the MSI installs, and never when it uninstalls.
-          .github/scripts/test-msi.ps1 checks both.
+          removed, and stays when a newer version replaces this one or when it starts another
+          copy. RemoveRegistryValue can't do that: it acts when the MSI installs, and never when
+          it uninstalls. .github/scripts/test-msi.ps1 checks this.
         -->
+        <Property Id='STARTONLOGIN'>
+            <RegistrySearch Id='StartOnLogin' Root='HKCU' Key='Software\Microsoft\Windows\CurrentVersion\Run' Name='screen-mark' Type='raw' />
+        </Property>
         <SetProperty Id='RemoveStartOnLogin'
             Value='&quot;[SystemFolder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v screen-mark /f'
             Before='RemoveStartOnLogin'
@@ -130,11 +133,11 @@
         <CustomAction Id='RemoveStartOnLogin'
             BinaryKey='WixCA'
             DllEntry='WixQuietExec'
-            Execute='deferred'
+            Execute='commit'
             Impersonate='yes'
             Return='ignore' />
         <InstallExecuteSequence>
-            <Custom Action='RemoveStartOnLogin' Before='RemoveFiles'>REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+            <Custom Action='RemoveStartOnLogin' Before='InstallFinalize'><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND STARTONLOGIN ~>< APPLICATIONFOLDER]]></Custom>
         </InstallExecuteSequence>
 
         <UI>
