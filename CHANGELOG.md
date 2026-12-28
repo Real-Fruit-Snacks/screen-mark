@@ -7,6 +7,7 @@ Changes to Screen Mark for Windows and Linux.
 - Installing a newer MSI yourself keeps *Start on login*. Until now it switched it off.
 - *Start on login* can be switched on when no other app starts with Windows. After an MSI install it could fail with "Couldn't change auto-start".
 - Removing Screen Mark in Windows' settings also removes its entry from the list of startup apps.
+- Linux: updated `zbus` 5.19.0 → 5.19.1 (notifications and the screenshot portal): fixes RUSTSEC-2026-0724, where another program could cut Screen Mark off from D-Bus with one message.
 
 ## [3.0.4] - 2026-12-26
 
