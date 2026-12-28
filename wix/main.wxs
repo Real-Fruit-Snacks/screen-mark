@@ -123,7 +123,7 @@
           copy. RemoveRegistryValue can't do that: it acts when the MSI installs, and never when
           it uninstalls. .github/scripts/test-msi.ps1 checks this.
         -->
-        <Property Id='STARTONLOGIN'>
+        <Property Id='STARTONLOGIN' Secure='yes'>
             <RegistrySearch Id='StartOnLogin' Root='HKCU' Key='Software\Microsoft\Windows\CurrentVersion\Run' Name='screen-mark' Type='raw' />
         </Property>
         <SetProperty Id='RemoveStartOnLogin'
