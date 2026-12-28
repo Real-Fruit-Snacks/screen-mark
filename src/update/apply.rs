@@ -169,7 +169,7 @@ fn installed_by_msi(_exe: &Path) -> bool {
 /// On success the new version is at `exe`; a screen-mark that is running
 /// keeps running the old one until it is started again.
 pub fn install(release: &Release, exe: &Path, kind: Kind) -> Result<(), Error> {
-    install_with(release, exe, kind, &|msi| run_msi(msi, exe))
+    install_with(release, exe, kind, &run_msi)
 }
 
 /// `install`, with the step that runs the MSI passed in. It gets the path
@@ -384,10 +384,7 @@ impl Drop for Scratch {
 /// Run the MSI and wait for it. `/passive` shows its progress bar and asks
 /// nothing; the install is per-user, so there is no elevation prompt.
 #[cfg(target_os = "windows")]
-fn run_msi(msi: &Path, exe: &Path) -> Result<(), String> {
-    // The MSI clears the start-on-login entry as it installs
-    // (RemoveRegistryValue in wix/main.wxs), so it is put back afterwards.
-    let autostart = crate::autostart::is_enabled();
+fn run_msi(msi: &Path) -> Result<(), String> {
     let msiexec = std::env::var_os("SystemRoot")
         .map(|root| PathBuf::from(root).join("System32").join("msiexec.exe"))
         .filter(|path| path.is_file())
@@ -397,13 +394,8 @@ fn run_msi(msi: &Path, exe: &Path) -> Result<(), String> {
         .arg(msi)
         .args(["/passive", "/norestart"])
         .status()
-        .map_err(|e| format!("couldn't start the installer: {e}"));
-    if autostart {
-        if let Err(e) = crate::autostart::set_enabled_for(true, Some(exe)) {
-            tracing::warn!("Couldn't restore start on login: {e}");
-        }
-    }
-    match status?.code() {
+        .map_err(|e| format!("couldn't start the installer: {e}"))?;
+    match status.code() {
         // 3010: installed, and Windows wants a restart at some point.
         Some(0 | 3010) => Ok(()),
         Some(1602) => Err("the installer was cancelled".into()),
@@ -414,6 +406,6 @@ fn run_msi(msi: &Path, exe: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn run_msi(_msi: &Path, _exe: &Path) -> Result<(), String> {
+fn run_msi(_msi: &Path) -> Result<(), String> {
     Err("MSI installs exist only on Windows".into())
 }

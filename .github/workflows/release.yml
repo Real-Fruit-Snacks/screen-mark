@@ -75,9 +75,11 @@ jobs:
         run: python .github/scripts/package-guides.py
       - name: Build MSI installer
         run: cargo wix --no-build --nocapture -o "screen-mark-$VERSION-windows-x64.msi"
-      - name: Check that the installer keeps the user's Path
+      - name: Pack the same program as a later version, to check an update
+        run: cargo wix --no-build --nocapture --install-version 255.0.0 -o newer.msi
+      - name: Check what the installer does to the user's Path and to start on login
         shell: pwsh
-        run: ./.github/scripts/test-msi.ps1 "screen-mark-$env:VERSION-windows-x64.msi"
+        run: ./.github/scripts/test-msi.ps1 "screen-mark-$env:VERSION-windows-x64.msi" newer.msi
       - name: Package ZIP
         shell: pwsh
         run: |

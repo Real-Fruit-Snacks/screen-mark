@@ -306,7 +306,7 @@ cargo test --offline
 
 ## Known Issues
 
-- Upgrading from HydroShot 1.x: config, history, and the autostart entry are migrated on first run. The old self-installed copy is not removed; run `hydroshot uninstall` once, or let the 2.0 MSI replace the 1.x MSI.
+- Upgrading from HydroShot 1.x: config and history are migrated on first run. Turn *Start on login* on again in the tray menu. The old self-installed copy is not removed; run `hydroshot uninstall` once, or let the 2.0 MSI replace the 1.x MSI.
 - Linux capture is experimental; multi-monitor and HiDPI are not verified there.
 - Wayland: screen-mark's windows run through XWayland, and the picture comes from the screenshot portal (`xdg-desktop-portal` with the GNOME, KDE or wlr backend), which may ask once whether screen-mark may take screenshots. Wayland gives no program global hotkeys, so bind a shortcut in the desktop's keyboard settings to `screen-mark capture` (or `screen-mark capture --save ~/Pictures/shot.png`). The picture is scaled to XWayland's screen size when the two differ, which loses detail with fractional scaling. `SCREEN_MARK_CAPTURE=x11` or `=portal` overrides the choice.
 - OCR on Windows needs a language with OCR installed (Settings › Time & language). Small text (around 12 px and under) can come out with mistakes, a very long, thin strip (roughly fifty times wider than tall) can come out empty, and Windows can drop a whole line with long runs of the digit 1 in it: `Card 4111 1111 1111 1111` in screen-mark's own font comes back as nothing.
