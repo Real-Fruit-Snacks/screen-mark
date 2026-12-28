@@ -4,7 +4,8 @@ Changes to Screen Mark for Windows and Linux.
 
 ## [Unreleased]
 
-- Installing a newer MSI yourself keeps *Start on login*. Until now it switched it off. Updates from the tray menu were not affected.
+- Installing a newer MSI yourself keeps *Start on login*. Until now it switched it off.
+- *Start on login* can be switched on when no other app starts with Windows. After an MSI install it could fail with "Couldn't change auto-start".
 - Removing Screen Mark in Windows' settings also removes its entry from the list of startup apps.
 
 ## [3.0.4] - 2026-12-26

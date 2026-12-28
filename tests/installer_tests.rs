@@ -7,6 +7,7 @@
 
 use std::sync::Mutex;
 
+use screen_mark::autostart::{is_enabled_in, set_enabled_in};
 use screen_mark::installer::{
     add_path_entry, announce_environment_change, registry_bytes, registry_text, remove_path_entry,
 };
@@ -192,6 +193,20 @@ fn a_folder_goes_into_path_once_and_out_again() {
     assert_eq!(r.get(), plain(r"D:\100%\bin;C:\new"));
     assert_eq!(remove_path_entry(r.key, r"C:\new"), Ok(true));
     assert_eq!(r.get(), plain(r"D:\100%\bin"));
+}
+
+#[test]
+fn start_on_login_works_without_any_startup_entry() {
+    // Like a user's registry after the last startup program is gone: no Run key at all.
+    let r = OwnRegistry::new("startup");
+    let exe = std::path::Path::new(r"C:\Users\J K\screen-mark.exe");
+    assert!(!is_enabled_in(r.key));
+    assert_eq!(set_enabled_in(r.key, false, None), Ok(()));
+    assert!(!is_enabled_in(r.key));
+    assert_eq!(set_enabled_in(r.key, true, Some(exe)), Ok(()));
+    assert!(is_enabled_in(r.key));
+    assert_eq!(set_enabled_in(r.key, false, None), Ok(()));
+    assert!(!is_enabled_in(r.key));
 }
 
 #[test]

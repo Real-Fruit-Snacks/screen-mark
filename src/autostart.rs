@@ -2,7 +2,7 @@
 pub fn is_enabled() -> bool {
     #[cfg(target_os = "windows")]
     {
-        is_enabled_windows()
+        is_enabled_in(windows::Win32::System::Registry::HKEY_CURRENT_USER)
     }
     #[cfg(target_os = "linux")]
     {
@@ -34,7 +34,8 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
 pub fn set_enabled_for(enabled: bool, exe_path: Option<&std::path::Path>) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        set_enabled_windows(enabled, exe_path)
+        let user = windows::Win32::System::Registry::HKEY_CURRENT_USER;
+        set_enabled_in(user, enabled, exe_path)
     }
     #[cfg(target_os = "linux")]
     {
@@ -47,8 +48,9 @@ pub fn set_enabled_for(enabled: bool, exe_path: Option<&std::path::Path>) -> Res
     }
 }
 
+/// [`is_enabled`], in the registry under `root`.
 #[cfg(target_os = "windows")]
-fn is_enabled_windows() -> bool {
+pub fn is_enabled_in(root: windows::Win32::System::Registry::HKEY) -> bool {
     use windows::core::*;
     use windows::Win32::System::Registry::*;
 
@@ -57,7 +59,7 @@ fn is_enabled_windows() -> bool {
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        if RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_READ, &mut key).is_ok() {
+        if RegOpenKeyExW(root, path, None, KEY_READ, &mut key).is_ok() {
             let new = RegQueryValueExW(key, w!("screen-mark"), None, None, None, None);
             // A 1.x (`HydroShot`) entry also counts; set_enabled replaces it.
             let old = RegQueryValueExW(key, w!("HydroShot"), None, None, None, None);
@@ -69,8 +71,13 @@ fn is_enabled_windows() -> bool {
     }
 }
 
+/// [`set_enabled_for`], in the registry under `root`.
 #[cfg(target_os = "windows")]
-fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Result<(), String> {
+pub fn set_enabled_in(
+    root: windows::Win32::System::Registry::HKEY,
+    enabled: bool,
+    exe_path: Option<&std::path::Path>,
+) -> Result<(), String> {
     use crate::installer::registry_bytes;
     use windows::core::*;
     use windows::Win32::System::Registry::*;
@@ -80,9 +87,20 @@ fn set_enabled_windows(enabled: bool, exe_path: Option<&std::path::Path>) -> Res
     unsafe {
         let mut key = HKEY::default();
         let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-        RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_WRITE, &mut key)
-            .ok()
-            .map_err(|e| e.to_string())?;
+        // The key isn't always there: Windows Installer deletes it with the last entry in it.
+        RegCreateKeyExW(
+            root,
+            path,
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        )
+        .ok()
+        .map_err(|e| e.to_string())?;
 
         if enabled {
             let exe = exe_path.ok_or("exe_path required when enabling autostart")?;
